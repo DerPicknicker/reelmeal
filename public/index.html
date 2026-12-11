@@ -257,6 +257,7 @@
 <dialog id="recipeDlg" class="tall">
   <div class="dlg-head">
     <h3 tabindex="-1" autofocus id="rTitle">Rezept</h3>
+    <button class="icon-btn" id="rShare" aria-label="Rezept teilen" hidden><i data-icon="share"></i></button>
     <button class="icon-btn" id="rDelete" aria-label="Rezept löschen" hidden><i data-icon="trash"></i></button>
     <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
   </div>
@@ -280,6 +281,28 @@
     <button class="btn" id="rSaveOnly" hidden><i data-icon="bookmark"></i>Speichern</button>
     <button class="btn" id="rPlan"><i data-icon="calendar"></i>Planen</button>
     <button class="btn primary" id="rAdd">Auf die Liste</button>
+  </div>
+</dialog>
+
+<!-- Rezept teilen: Text in die Zwischenablage, an einen Kontakt oder als PDF -->
+<dialog id="recipeShareDlg">
+  <div class="dlg-head"><h3 tabindex="-1" autofocus id="rsTitle">Rezept teilen</h3><button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button></div>
+  <div class="dlg-body">
+    <p class="hint" id="rsHint" hidden></p>
+    <div class="group share-pick">
+      <label class="check-row" id="rsIngRow"><input type="checkbox" id="rsIngredients" checked><span>Einkaufsliste (Zutaten)</span></label>
+      <label class="check-row" id="rsStepsRow"><input type="checkbox" id="rsSteps" checked><span>Zubereitung (Schritte)</span></label>
+      <label class="check-row" id="rsSourceRow"><input type="checkbox" id="rsSource" checked><span>Quelle/Link mitschicken</span></label>
+      <label class="check-row" id="rsPhotoRow"><input type="checkbox" id="rsPhoto" checked><span>Foto im PDF</span></label>
+    </div>
+    <details class="fold" id="rsPrevBox"><summary>Vorschau</summary><pre id="rsPrev"></pre></details>
+    <p class="msg" id="rsMsg"></p>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn" id="rsCopy"><i data-icon="copy"></i>Kopieren</button>
+    <button class="btn" id="rsPdf"><i data-icon="download"></i>PDF</button>
+    <button class="btn" id="rsPdfShare" hidden><i data-icon="share"></i>PDF teilen</button>
+    <button class="btn primary" id="rsGo"><i data-icon="share"></i><span>Teilen</span></button>
   </div>
 </dialog>
 

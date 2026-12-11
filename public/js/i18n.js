@@ -71,6 +71,11 @@ const EN = {
   '„{title}“ aus deinen Rezepten löschen?': 'Delete “{title}” from your recipes?', '„{title}“ gelöscht': '“{title}” deleted', 'Löschen hat nicht geklappt.': 'Deleting failed.',
   'Für welchen Tag?': 'Which day?', '„{title}“ – an welchem Tag?': '“{title}” – which day?', 'Heute': 'Today', 'Morgen': 'Tomorrow', 'frei': 'free', 'wird ersetzt': 'will be replaced',
   '„{title}“ für {day} geplant': '“{title}” planned for {day}', 'Rezept wird geladen …': 'Loading recipe …', 'Wird geladen …': 'Loading …',
+  'Rezept teilen': 'Share recipe', 'Einkaufsliste (Zutaten)': 'Shopping list (ingredients)', 'Zubereitung (Schritte)': 'Method (steps)',
+  'Quelle/Link mitschicken': 'Include source link', 'Foto im PDF': 'Photo in the PDF', 'Quelle': 'Source',
+  'Mengen für {n} Portionen.': 'Quantities for one serving.||Quantities for {n} servings.', 'Für {n} Portionen': 'For one serving||For {n} servings',
+  'Rezept als Text kopiert': 'Recipe copied as text', 'PDF wird erstellt …': 'Creating PDF …', 'PDF konnte nicht erstellt werden.': 'Could not create the PDF.',
+  'PDF gespeichert – „{name}“': 'PDF saved – “{name}”', 'PDF teilen': 'Share PDF',
   'Zutaten für den Plan': 'Ingredients for the plan', 'Zutaten werden zusammengestellt …': 'Collecting ingredients …', 'Nicht geladen: {list}': 'Not loaded: {list}',
   // Einstellungen
   'Dieses Gerät': 'This device', 'Name – erscheint in Benachrichtigungen': 'Name – shown in notifications', 'z. B. Kim': 'e.g. Kim',

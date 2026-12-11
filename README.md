@@ -25,6 +25,7 @@ Navigation at the bottom: **List · Plan · Recipes · More**.
   - A searchable library of saved and Mealie recipes, each with a photo of the dish.
   - One recipe sheet for everything: rescale servings and deselect ingredients. Pantry staples and items already on the list start deselected.
   - The sheet also shows the steps and has "add to list", "plan" (pick a day) and delete.
+  - Share a recipe as text (shopping list plus method, scaled to the selected servings) to the clipboard or a contact, or save it as a PDF.
 - **More:** language, device name, push notifications, default servings, AI provider, supermarkets and aisle order, connection status.
 - Everything syncs live between devices and works offline; changes are sent once the device is back online.
 - The interface is translated. Keyword matching for aisles, the voice-input rules and AI output are tuned for German; English item names may land in “Other” until you correct them once.

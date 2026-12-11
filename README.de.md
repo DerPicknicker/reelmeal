@@ -19,6 +19,8 @@ Gemeinsame Einkaufsliste zum Abhaken – mit Essensplan und Rezepten. Navigation
 - **Rezepte:** Import per Link, Reel/Short oder Foto; Bibliothek (gemerkt + Mealie) mit Suche und Foto des Gerichts. Ein Rezept-Blatt für
   alles: Portionen umrechnen, Zutaten abwählen (Vorräte und was schon drauf steht sind abgewählt), Zubereitung,
   „Auf die Liste“, „Planen“ (Tag wählen), Löschen.
+- **Teilen:** Rezept als Text mit Einkaufsliste und Zubereitung kopieren, über den Teilen-Dialog an einen Kontakt schicken
+  oder als PDF speichern – die Mengen gelten für die gerade gewählten Portionen.
 - **Mehr:** Sprache (Deutsch/Englisch, sonst nach Browsersprache), Gerätename, Benachrichtigungen, Standard-Portionen, KI-Anbindung, Märkte & Laufweg, Verbindung.
 - Alles wird zwischen den Geräten live synchronisiert und funktioniert offline (Änderungen werden nachgesendet).
 

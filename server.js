@@ -1263,7 +1263,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
       return res.end(await fs.readFile(path.join(__dirname, 'public', 'index.html')));
     }
-    if (req.method === 'GET' && /^\/js\/[a-z0-9]+\.js$/.test(url.pathname)) {
+    if (req.method === 'GET' && /^\/js\/[a-z0-9-]+\.js$/.test(url.pathname)) {
       const file = await fs.readFile(path.join(__dirname, 'public', url.pathname.slice(1))).catch(() => null);
       if (file) { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(file); }
     }
