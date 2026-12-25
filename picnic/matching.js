@@ -77,9 +77,21 @@ function readPack(text) {
   return Number.isFinite(size) && size > 0 ? { unit, size } : null;
 }
 
+const lightTerms = new Set(['light', 'leicht', 'leichte', 'fettreduziert', 'fettreduzierte']);
+
+function lightCreamScore(product, candidate) {
+  const cream = candidate.some(token => token === 'sahne' || token === 'kochsahne' || token === 'cremefine');
+  const fat = normal(product).match(/(\d+(?:[.,]\d+)?)\s*%/);
+  const lowFat = candidate.some(token => lightTerms.has(token)) || (fat && Number(fat[1].replace(',', '.')) <= 20);
+  if (!cream || !lowFat || candidate.some(token => /^(?:schlagen|schlagsahne|vegan|pflanzlich|soja|soya|kokos)/.test(token))) return -1;
+  return candidate.includes('cremefine') ? 3 : 4;
+}
+
 function identityScore(ingredient, product) {
   const target = words(ingredient), candidate = words(product);
   if (!target.length || !candidate.length) return -1;
+  if (target.length === 2 && target.some(token => token === 'sahne' || token === 'kochsahne') &&
+      target.some(token => lightTerms.has(token))) return lightCreamScore(product, candidate);
   if (preparations.some(form => candidate.some(word => word.includes(form)) && !target.some(word => word.includes(form)))) return -1;
   let score = 0;
   for (const term of target) {
