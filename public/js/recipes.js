@@ -4,6 +4,7 @@ import { GROUPS, classify, nameKey } from '../shared/groups.js';
 import { scaleNote, addLabel, parseNote } from '../shared/qty.js';
 import { $, $$, esc, rid, sleep, icon, app, state, commit, onEnter, toast, api, getJSON, go, isoDate, fmtDay, store, ask } from './core.js';
 import { t, LANG } from './i18n.js';
+import { setupRecipePDF } from './recipepdf.js';
 
 // ---------- Bekannte Rezepte (zwischengespeichert) ----------
 let known = null, knownAt = 0;
@@ -190,6 +191,7 @@ export function showRecipe(r, from) {
   $('#rSaveOnly').hidden = from.kind !== 'import';
   $('#rDelete').hidden = from.kind !== 'saved';
   $('#rPlan').hidden = week;
+  $('#rPdf').hidden = week;
   $('#rItemsHint').hidden = week;
   rMsg('');
   renderIngredients();
@@ -201,6 +203,14 @@ export function showRecipe(r, from) {
 $('#rImg').addEventListener('error', e => { e.target.hidden = true; });
 
 function factor() { return cur.base && cur.servings ? cur.servings / cur.base : cur.mult || 1; }
+setupRecipePDF(() => ({
+  title: cur.r.title || t('Rezept'),
+  image: cur.r.image,
+  servings: cur.servings,
+  scale: cur.mult,
+  items: cur.r.items.map(it => ({ name: it.name, note: scaleNote(it.note, factor()) })),
+  steps: (cur.r.steps || []).map(step => stepHtml(step, factor()))
+}));
 const fmtMult = m => '×' + (Math.floor(m) || '') + (m % 1 ? '½' : ''); // ×½, ×1, ×1½ …
 function renderIngredients() {
   const f = factor();

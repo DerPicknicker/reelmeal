@@ -148,6 +148,12 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+## Exporting a recipe as PDF
+
+Open a recipe, adjust the servings, and choose **Export PDF**. The A4 layout includes the scaled ingredients and directions. Keep the recipe photo selected if you want it on the card, and attach up to four screenshots or photos for an appendix. Select **Save as PDF** in the browser print dialog.
+
+[Sample recipe PDF with screenshots](output/pdf/recipe-export-example.pdf)
+
 ## Installing as an app (PWA)
 
 Served over HTTPS (e.g. `https://shop.example.com`), the list can be installed as an app:
