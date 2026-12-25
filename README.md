@@ -183,6 +183,9 @@ The branch’s Dockerfile includes Python and the pinned Picnic package. Build t
 Recipe details show calories when the import source supplies a figure. ReelMeal looks for calorie claims in video captions and transcripts, recipe pages, screenshot text, and Mealie recipe descriptions. Published recipe nutrition metadata is also supported. Open the calorie row to see the source excerpt and confidence rating.
 
 The confidence rating describes how clearly the source supports the displayed figure and its serving basis. When a model reads the recipe, it rates the claim and quotes the evidence. Text claims are checked against the source before they can be shown as model assessments. An unspecified basis, conflicting figures, or screenshot transcription limits confidence. Calories are carried over when you save the recipe. A declared whole-recipe figure can also be scaled when the original serving count is known.
+## Importing multiple recipe links
+
+Under **Recipes**, paste up to 20 links to recipe pages, Reels, or Shorts, one per line, and select **Start import**. ReelMeal processes the batch in order. Review and save the recipes separately, and retry failed entries from the queue. The server continues queued work if you navigate away. The current browser tab remembers its entries on reload, and completed server jobs stay available for one hour.
 
 ## Installing as an app (PWA)
 

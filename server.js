@@ -759,17 +759,42 @@ async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
   return frames;
 }
 
-// Läuft als Hintergrund-Job (kann Minuten dauern – länger als Proxy-Timeouts); die App fragt den Stand ab.
-let videoQueue = Promise.resolve(); // immer nur ein Video gleichzeitig (Bandbreite, GPU)
-const videoJobs = new Map();
-function startVideoJob(url) {
-  for (const [id, j] of videoJobs) if (Date.now() - j.t > 3600_000) videoJobs.delete(id);
-  const id = newId(), job = { t: Date.now(), stage: 'Wartet auf anderes Video …', done: false };
-  videoJobs.set(id, job);
-  const run = videoQueue.then(() => loadVideo(url, stage => { job.stage = stage; }));
-  videoQueue = run.catch(() => {});
-  run.then(result => Object.assign(job, { done: true, result }),
-    e => { console.error('Video-Import:', e.message); Object.assign(job, { done: true, error: e.message || 'Fehler', status: e.status || 500 }); });
+// A single background worker shares the existing video import capacity across batches.
+let importQueue = Promise.resolve();
+const importJobs = new Map();
+let queuedImports = 0;
+const MAX_PENDING_IMPORTS = 100;
+function normalizeImportURL(value) {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+function startImportJob(url) {
+  if (queuedImports >= MAX_PENDING_IMPORTS)
+    throw Object.assign(new Error('Die Import-Warteschlange ist voll. Versuche es später erneut.'), { status: 429 });
+  const id = newId(), isVideo = isVideoUrl(url);
+  const job = { t: Date.now(), stage: 'Wartet auf einen anderen Import …', done: false };
+  importJobs.set(id, job);
+  queuedImports++;
+  importQueue = importQueue.then(async () => {
+    try {
+      if (isVideo) job.result = await loadVideo(url, stage => { job.stage = stage; });
+      else {
+        job.stage = 'Rezept wird gelesen …';
+        job.result = await importFromUrl(url);
+      }
+    } catch (error) {
+      console.error('Rezeptimport:', error.message);
+      job.error = error.message || 'Fehler';
+      job.status = error.status >= 400 && error.status < 600 ? error.status : 500;
+    } finally {
+      job.done = true;
+      queuedImports--;
+      setTimeout(() => importJobs.delete(id), 3600_000).unref();
+    }
+  });
   return id;
 }
 async function loadVideo(url, progress = () => {}) {
@@ -1319,7 +1344,10 @@ const EN_MSG = [
   [/^Kein Rezept auf der Seite gefunden.*$/, 'No recipe found on the page (other pages need an AI provider).'],
   [/^Für den Screenshot-Import wird eine KI-Anbindung benötigt.*$/, 'Screenshot import needs an AI provider (More → AI provider).'],
   [/^Bild konnte nicht gelesen werden.*$/, 'Could not read the image (PNG, JPEG, WebP or GIF).'],
-  [/^Wartet auf anderes Video …$/, 'Waiting for another video …'], [/^Video wird geladen …$/, 'Loading video …'],
+  [/^Wartet auf einen anderen Import …$/, 'Waiting for another import …'],
+  [/^Rezept wird gelesen …$/, 'Reading the recipe …'],
+  [/^Die Import-Warteschlange ist voll\. Versuche es später erneut\.$/, 'The import queue is full. Try again later.'],
+  [/^Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben\.$/, 'Enter up to 20 valid HTTP or HTTPS links.'], [/^Video wird geladen …$/, 'Loading video …'],
   [/^Bilder für die Kochschritte werden ausgewählt …$/, 'Selecting images for the cooking steps …'],
   [/^Ton wird verschriftet …$/, 'Transcribing audio …'], [/^KI liest das Rezept \((.*)\) …$/, 'AI is reading the recipe ($1) …'],
   [/^Für Videos wird die Spracherkennung \(Whisper\) benötigt\.$/, 'Videos need speech recognition (Whisper).'],
@@ -1546,15 +1574,24 @@ const server = http.createServer(async (req, res) => {
     }
     m = /^\/api\/import\/job\/([\da-f]{12})$/.exec(url.pathname);
     if (m && req.method === 'GET') {
-      const job = videoJobs.get(m[1]);
+      const job = importJobs.get(m[1]);
       if (!job) return json(res, 404, { error: trMsg('Import nicht mehr vorhanden – bitte neu starten.', req) });
       if (!job.done) return json(res, 200, { done: false, stage: trMsg(job.stage, req), s: Math.round((Date.now() - job.t) / 1000) });
-      videoJobs.delete(m[1]);
       return job.error ? json(res, job.status, { error: trMsg(job.error, req) }) : json(res, 200, { done: true, result: job.result });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/import/queue') {
+      const body = await readBody(req, 500_000);
+      const urls = Array.isArray(body?.urls) ? body.urls.map(normalizeImportURL) : [];
+      if (!urls.length || urls.length > 20 || urls.some(url => !url))
+        return json(res, 400, { error: trMsg('Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben.', req) });
+      const unique = [...new Set(urls)];
+      if (queuedImports + unique.length > MAX_PENDING_IMPORTS)
+        return json(res, 429, { error: trMsg('Die Import-Warteschlange ist voll. Versuche es später erneut.', req) });
+      return json(res, 202, { jobs: unique.map(url => ({ url, id: startImportJob(url) })) });
     }
     if (req.method === 'POST' && url.pathname === '/api/import') {
       const body = await readBody(req, 15_000_000);
-      if (body.url && isVideoUrl(String(body.url))) return json(res, 202, { job: startVideoJob(String(body.url)) });
+      if (body.url && isVideoUrl(String(body.url))) return json(res, 202, { job: startImportJob(String(body.url)) });
       const result = body.url ? await importFromUrl(String(body.url)) : await importFromImage(body.image);
       return json(res, 200, result);
     }

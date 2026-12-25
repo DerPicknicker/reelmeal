@@ -477,3 +477,14 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 #rCalConfidence { margin-inline-start: 8px; }
 #rCalConfidence, .r-cal-source { color: var(--muted); font-size: .82rem; }
 #rCalories p { margin: 6px 0 0; }
+#impForm label { font-weight: 700; }
+#impForm .hint { margin: 0; }
+#impForm textarea { width: 100%; }
+#impQueue h3 { margin: 0; font-size: 1.05rem; }
+#impQueueSummary { margin: 4px 0 8px; }
+#impQueueList { list-style: none; padding: 0; margin: 0; }
+#impQueueList li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.imp-info { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
+.imp-info small { display: block; color: var(--muted); }
+.imp-info .imp-error { color: var(--danger); }
+.imp-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }

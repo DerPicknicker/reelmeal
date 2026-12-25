@@ -64,15 +64,21 @@
   <section class="view" id="view-recipes" hidden>
     <div class="card import" id="impCard">
       <h2>Neues Rezept</h2>
-      <p class="hint">Link zu einer Rezeptseite, einem Instagram-Reel oder YouTube-Short – oder ein Foto vom Rezept.</p>
-      <form class="line" id="impForm">
-        <input type="url" id="impUrl" placeholder="Link einfügen" inputmode="url" autocomplete="off">
-        <button class="btn primary" id="impGo" type="submit">Laden</button>
+      <form id="impForm" class="form">
+        <label for="impUrl">Rezeptlinks</label>
+        <textarea id="impUrl" rows="2" placeholder="Rezeptseiten, Reels oder Shorts einfügen" aria-describedby="impHint" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+        <p id="impHint" class="hint">Bis zu 20 Links auf einmal, jeweils in einer eigenen Zeile.</p>
+        <button class="btn primary" id="impGo" type="submit">Import starten</button>
       </form>
       <button class="btn ghost" id="impShot" type="button"><i data-icon="image"></i>Foto oder Screenshot wählen</button>
       <input type="file" id="impFile" accept="image/*" hidden>
       <p class="msg" id="impMsg" aria-live="polite"></p>
     </div>
+    <section class="card" id="impQueue" aria-labelledby="impQueueTitle" hidden>
+      <h3 id="impQueueTitle">Import-Warteschlange</h3>
+      <p class="hint" id="impQueueSummary" role="status"></p>
+      <ul id="impQueueList"></ul>
+    </section>
     <label class="search"><i data-icon="search"></i><input type="search" id="recSearch" placeholder="Rezepte durchsuchen" autocomplete="off"></label>
     <div id="recList"></div>
   </section>

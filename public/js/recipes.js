@@ -2,9 +2,10 @@
 // Import, gemerkt, Mealie und die Zutaten aus dem Essensplan.
 import { GROUPS, classify, nameKey } from '../shared/groups.js';
 import { scaleNote, addLabel, parseNote } from '../shared/qty.js';
-import { $, $$, esc, rid, sleep, icon, app, state, commit, onEnter, toast, api, getJSON, go, isoDate, fmtDay, store, ask } from './core.js';
+import { $, $$, esc, rid, icon, app, state, commit, onEnter, toast, api, getJSON, go, isoDate, fmtDay, store, ask } from './core.js';
 import { t, LANG } from './i18n.js';
 import { setupRecipePDF } from './recipepdf.js';
+import { setupImportQueue } from './importqueue.js';
 
 // ---------- Bekannte Rezepte (zwischengespeichert) ----------
 let known = null, knownAt = 0;
@@ -70,50 +71,42 @@ $('#recSearch').addEventListener('input', () => renderLibrary());
 $('#recList').addEventListener('click', e => { const b = e.target.closest('[data-rec]'); if (b) openRecipeRef(b.dataset.rec); });
 
 // ---------- Import ----------
-const VIDEO_RE = /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|facebook\.com|fb\.watch)\//i;
-const impMsg = (t, err) => { const m = $('#impMsg'); m.innerHTML = t || ''; m.className = 'msg' + (err ? ' err' : ''); };
-let importing = false;
-function impBusy(on, text) {
-  importing = on;
-  ['#impUrl', '#impGo', '#impShot'].forEach(s => { $(s).disabled = on; });
-  $('#impCard').classList.toggle('busy', on);
-  if (on) impMsg(`<span class="spinner"></span>${text}`);
-}
-export async function startImport(body) {
-  if (importing) return;
-  const video = body.url && VIDEO_RE.test(body.url);
-  impBusy(true, t(video ? 'Video wird geladen …' : body.image ? 'Foto wird gelesen …' : 'Rezept wird gelesen …'));
-  try {
-    let r = await api('/api/import', body);
-    // Videos laufen als Hintergrund-Job (kann Minuten dauern) – Stand abfragen; man kann derweil weiterarbeiten
-    while (r.job) {
-      const job = r.job;
-      await sleep(1500);
-      const j = await getJSON('/api/import/job/' + job);
-      if (j.done) { r = j.result; break; }
-      impBusy(true, `${esc(j.stage || t('Video wird verarbeitet …'))} <small>${j.s} s</small>`);
-    }
-    impBusy(false);
-    if (!r.items?.length) return impMsg(esc(r.video ? t('Im Video „{title}“ wurde kein Rezept erkannt – weder in der Beschreibung noch im Gesprochenen.', { title: r.video.title || '' }) : t('Keine Zutaten gefunden.')), true);
-    impMsg(''); $('#impUrl').value = '';
-    showRecipe(r, { kind: 'import', source: body.url || '' });
-  } catch (e) {
-    impBusy(false);
-    impMsg(navigator.onLine ? esc(e.message) : t('Offline – zum Importieren wird eine Verbindung gebraucht.'), true);
-  }
-}
-$('#impForm').addEventListener('submit', e => {
+const impMsg = (message, error = false) => {
+  const box = $('#impMsg');
+  box.textContent = message;
+  box.className = 'msg' + (error ? ' err' : '');
+};
+const queue = setupImportQueue({
+  review: (recipe, entry) => showRecipe(recipe, { kind: 'import', source: entry.url, queueId: entry.id }),
+  report: impMsg,
+  canAutoOpen: () => !document.querySelector('dialog[open]')
+});
+$('#impForm').addEventListener('submit', async e => {
   e.preventDefault();
-  let u = $('#impUrl').value.trim();
-  if (!u) return $('#impUrl').focus();
-  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-  startImport({ url: u });
+  const field = $('#impUrl'), text = field.value;
+  if (!text.trim()) { field.focus(); return; }
+  if (await queue.enqueue(text, { open: true }) && field.value === text) field.value = '';
 });
 $('#impShot').addEventListener('click', () => $('#impFile').click());
-$('#impFile').addEventListener('change', function () {
-  const file = this.files && this.files[0]; this.value = '';
+$('#impFile').addEventListener('change', async function () {
+  const file = this.files?.[0];
+  this.value = '';
   if (!file) return;
-  shrink(file).then(image => startImport({ image })).catch(() => impMsg(t('Bild konnte nicht geladen werden.'), true));
+  const button = $('#impShot');
+  button.disabled = true;
+  impMsg(t('Foto wird gelesen …'));
+  try {
+    const image = await shrink(file).catch(() => { throw new Error(t('Bild konnte nicht geladen werden.')); });
+    const result = await api('/api/import', { image });
+    if (!result.items?.length) throw new Error(t('Keine Zutaten gefunden.'));
+    impMsg('');
+    const open = () => showRecipe(result, { kind: 'import' });
+    const currentDialog = document.querySelector('dialog[open]');
+    if (currentDialog) currentDialog.addEventListener('close', open, { once: true });
+    else open();
+  } catch (error) {
+    impMsg(navigator.onLine ? error.message : t('Offline – zum Importieren wird eine Verbindung gebraucht.'), true);
+  } finally { button.disabled = false; }
 });
 function shrink(file) {
   return new Promise((resolve, reject) => {
@@ -132,8 +125,7 @@ function shrink(file) {
 }
 export function importSharedLink(link) {
   go('recipes');
-  $('#impUrl').value = link;
-  startImport({ url: link });
+  queue.enqueue(link, { open: true });
 }
 
 // ---------- Rezept-Blatt ----------
@@ -439,6 +431,7 @@ async function saveRecipe() {
     items: r.items.map((it, n) => ({ name: it.name, note: it.note, group: it.group, pantry: pantry(it, n) }))
   });
   invalidateKnown();
+  if (from.queueId) queue.saved(from.queueId);
   return res.id;
 }
 const wantsSave = () => cur.from.kind === 'saved' || (!$('#rSaveRow').hidden && $('#rSave').checked);
