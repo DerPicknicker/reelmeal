@@ -14,6 +14,12 @@ const EN = {
   'Bild zum Kochschritt': 'Cooking step illustration', 'Videobild · {time}': 'Video still · {time}',
   'Vollbild kochen': 'Cook fullscreen', 'Vollbild verlassen': 'Exit fullscreen',
   'Schritt {n} von {total}': 'Step {n} of {total}', '{n} von {total} erledigt': '{n} of {total} done',
+  'PDF exportieren': 'Export PDF', 'Rezept als PDF': 'Recipe PDF',
+  'Rezeptfoto einfügen': 'Include recipe photo', 'Screenshots oder Fotos': 'Screenshots or photos',
+  'Bis zu 4 Bilder, je höchstens 5 MB. Wähle im Druckdialog „Als PDF speichern“.': 'Up to 4 images, 5 MB each. Choose “Save as PDF” in the print dialog.',
+  'Druckdialog öffnen': 'Open print dialog', '{n} Zutaten im Rezept': '{n} ingredients',
+  'Wähle bis zu 4 PNG-, JPEG-, WebP- oder GIF-Bilder mit je höchstens 5 MB.': 'Choose up to 4 PNG, JPEG, WebP or GIF images of 5 MB or less each.',
+  'Die Druckansicht konnte nicht geladen werden. Prüfe die ausgewählten Bilder.': 'The print view could not load. Check the selected images.',
   // Navigation, Kopf
   'Einkaufsliste': 'Shopping list', 'Einkauf': 'List', 'Essensplan': 'Meal plan', 'Rezepte': 'Recipes', 'Einstellungen': 'Settings',
   'Liste': 'List', 'Plan': 'Plan', 'Mehr': 'More', 'Bereiche': 'Sections', 'Verbindung': 'Connection', 'Liste teilen': 'Share list', 'Welche Listen sollen geteilt werden?': 'Which lists do you want to share?', 'Mengen und Notizen mitschicken': 'Include quantities and notes', 'Vorschau': 'Preview', 'Kopieren': 'Copy', 'Teilen': 'Share', 'Einkaufen': 'Go shopping',

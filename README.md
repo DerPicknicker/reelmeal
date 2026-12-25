@@ -148,6 +148,7 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+
 ## Fullscreen cook mode
 
 Open any recipe with directions and select **Cook fullscreen**. Use **Back**, **Next**, or the arrow keys to navigate, and tap **Done** to tick off a step. Scaled ingredients are available alongside the steps. Saved recipes and Mealie recipes resume at the first unfinished step on this device.
@@ -155,6 +156,13 @@ Open any recipe with directions and select **Cook fullscreen**. Use **Back**, **
 Video imports can illustrate up to four cooking steps with stills from the source clip. This uses ffmpeg and the configured vision-capable Claude, OpenAI, or Ollama model. The selected model receives up to eight candidate stills per video. The Docker image includes ffmpeg. For a local Node install, install ffmpeg separately or set `FFMPEG_PATH`. Set `VIDEO_STEP_IMAGES=off` to skip frame matching. Reimport a recipe to add frames to a video saved before this feature.
 
 [Desktop screenshot](docs/screenshots/cook/desktop.png) · [Mobile screenshot](docs/screenshots/cook/mobile.png) · [Step with a video still](docs/screenshots/cook/video-still.png)
+
+## Exporting a recipe as PDF
+
+Open a recipe, adjust the servings, and choose **Export PDF**. The A4 layout includes the scaled ingredients and directions. Keep the recipe photo selected if you want it on the card, and attach up to four screenshots or photos for an appendix. Select **Save as PDF** in the browser print dialog.
+
+[Sample recipe PDF with screenshots](output/pdf/recipe-export-example.pdf)
+
 
 ## Installing as an app (PWA)
 

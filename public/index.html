@@ -302,9 +302,24 @@
   </div>
   <div class="dlg-actions">
     <button class="btn" id="rSaveOnly" hidden><i data-icon="bookmark"></i>Speichern</button>
+    <button class="btn" id="rPdf" hidden>PDF exportieren</button>
     <button class="btn" id="rPlan"><i data-icon="calendar"></i>Planen</button>
     <button class="btn primary" id="rAdd">Auf die Liste</button>
   </div>
+</dialog>
+
+<dialog id="pdfDlg" aria-labelledby="pdfTitle">
+  <div class="dlg-head">
+    <h3 id="pdfTitle">Rezept als PDF</h3>
+    <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
+  </div>
+  <div class="dlg-body form">
+    <label class="check-row" id="pdfPhotoRow"><input type="checkbox" id="pdfPhoto" checked><span>Rezeptfoto einfügen</span></label>
+    <label>Screenshots oder Fotos<input type="file" id="pdfFiles" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label>
+    <p class="hint">Bis zu 4 Bilder, je höchstens 5 MB. Wähle im Druckdialog „Als PDF speichern“.</p>
+    <p id="pdfError" class="msg err" role="alert" hidden></p>
+  </div>
+  <div class="dlg-actions"><button class="btn primary" id="pdfPrint">Druckdialog öffnen</button></div>
 </dialog>
 
 <!-- Tag für ein Rezept wählen -->
