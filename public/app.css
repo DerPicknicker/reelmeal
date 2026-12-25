@@ -467,3 +467,6 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .cook-controls .btn { flex: 1; max-width: 200px; min-height: 48px; }
 #cookDone[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); border-color: var(--accent); }
 @media (min-width: 760px) { .cook-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-content: start; } }
+#cookFrame { margin: 20px 0 0; }
+#cookFrame img { display: block; max-width: 100%; max-height: min(45dvh, 360px); border-radius: 12px; }
+#cookFrame figcaption { margin-top: 6px; color: var(--muted); font-size: .82rem; }

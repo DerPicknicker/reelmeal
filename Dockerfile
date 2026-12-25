@@ -15,6 +15,8 @@ RUN mkdir -p /opt/yt-dlp && node -e " \
     .then(b => require('fs').writeFileSync('/opt/yt-dlp/yt-dlp', Buffer.from(b), { mode: 0o755 }));" \
   && chown -R node:node /opt/yt-dlp
 ENV YTDLP_PATH=/opt/yt-dlp/yt-dlp
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server.js seed.json ./

@@ -224,6 +224,16 @@ function renderCookStep(focus = false) {
   $('#cookBar').max = count;
   $('#cookBar').value = cur.done.size;
   title.innerHTML = stepHtml(cur.r.steps[cookIndex], factor());
+  const frame = cur.r.frames?.find(frame => frame.step === cookIndex);
+  $('#cookFrame').hidden = !frame;
+  const image = $('#cookFrameImage');
+  if (frame) {
+    if (image.getAttribute('src') !== frame.image) image.src = frame.image;
+    const seconds = Math.floor(frame.time);
+    $('#cookFrameCaption').textContent = t('Videobild · {time}', {
+      time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    });
+  } else image.removeAttribute('src');
   $('#cookBack').disabled = cookIndex === 0;
   $('#cookNext').disabled = cookIndex === count - 1;
   $('#cookDone').setAttribute('aria-pressed', cur.done.has(cookIndex));
@@ -236,6 +246,7 @@ function moveCookStep(delta) {
   renderCookStep(true);
 }
 $('#rCook').addEventListener('click', () => setCookMode(!dlg.classList.contains('cook')));
+$('#cookFrameImage').addEventListener('error', () => { $('#cookFrame').hidden = true; });
 $('#cookImage').addEventListener('error', e => { e.target.hidden = true; });
 $('#cookBack').addEventListener('click', () => moveCookStep(-1));
 $('#cookNext').addEventListener('click', () => moveCookStep(1));
@@ -382,7 +393,7 @@ async function saveRecipe() {
   const { r, from } = cur;
   const pantry = (it, n) => cur.sel[n] ? false : (it.onList ?? onListNow(it.name)) ? !!it.pantry : true;
   const res = await api('/api/recipes', {
-    title: r.title, servings: cur.base, steps: r.steps, image: r.image || undefined,
+    title: r.title, servings: cur.base, steps: r.steps, frames: r.frames, image: r.image || undefined,
     source: from.source || (r.source && !/^mealie:/.test(r.source) ? r.source : ''),
     items: r.items.map((it, n) => ({ name: it.name, note: it.note, group: it.group, pantry: pantry(it, n) }))
   });

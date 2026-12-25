@@ -570,7 +570,7 @@ async function backfillPhotos() {
 }
 // Bilder, die kein gemerktes Rezept mehr braucht (Import ohne Speichern, gelöscht), nach 2 Tagen entfernen
 async function cleanImages() {
-  const used = new Set(recipes.flatMap(r => [r.image, r.thumb]).filter(Boolean).map(p => path.basename(p)));
+  const used = new Set(recipes.flatMap(r => [r.image, r.thumb, ...(r.frames || []).map(frame => frame.image)]).filter(Boolean).map(p => path.basename(p)));
   const cutoff = Date.now() - 2 * 864e5;
   for (const f of await fs.readdir(IMG_DIR).catch(() => [])) {
     if (used.has(f)) continue;
@@ -663,6 +663,71 @@ function ingredientsFromText(text) {
     .map(splitIngredient);
 }
 
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+const FRAME_SCHEMA = {
+  type: 'object',
+  properties: { matches: { type: 'array', items: {
+    type: 'object',
+    properties: { step: { type: 'integer' }, frame: { type: 'integer' } },
+    required: ['step', 'frame'], additionalProperties: false
+  } } },
+  required: ['matches'], additionalProperties: false
+};
+const FRAME_SYSTEM = 'You match cooking video stills to recipe steps. Pick at most four distinct images. Match observable preparation actions or results. Skip titles, faces, ads, duplicate views and steps without a clear match. Use the supplied step and image numbers.';
+
+function frameCommand(args, timeout = 12000) {
+  return new Promise((resolve, reject) => execFile(FFMPEG, args, { timeout, maxBuffer: 128_000 }, error =>
+    error ? reject(error) : resolve()));
+}
+
+async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
+  const duration = Number(info.duration);
+  if (!cfg || cfg.provider === 'deepseek' || process.env.VIDEO_STEP_IMAGES === 'off' || !steps.length ||
+      !Number.isFinite(duration) || duration < 2 || duration > VIDEO_MAX_S) return [];
+  await frameCommand(['-version'], 3000);
+  progress('Bilder für die Kochschritte werden ausgewählt …');
+  let visual = file;
+  if (!info.vcodec || info.vcodec === 'none') {
+    const args = ['--no-playlist', '--playlist-items', '1', '--no-warnings', '--no-cache-dir',
+      '--js-runtimes', 'node', '-f', 'bv[height<=720]/bv', '--max-filesize', '45M',
+      '-o', path.join(dir, 'visual.%(ext)s'), '--print', 'after_move:filepath'];
+    if (await exists(COOKIES_FILE)) args.push('--cookies', COOKIES_FILE);
+    visual = (await ytdlp([...args, '--', url], 60000)).trim().split('\n').pop();
+    if (!visual) return [];
+  }
+  const candidates = [];
+  for (let index = 0; index < 8; index++) {
+    const time = Math.round(duration * (index + 0.5) / 8 * 10) / 10;
+    const dest = path.join(dir, `still-${index}.jpg`);
+    try {
+      await frameCommand(['-nostdin', '-v', 'error', '-ss', String(time), '-i', visual,
+        '-map', '0:v:0', '-frames:v', '1', '-vf', "scale=w='min(iw,480)':h='min(ih,480)':force_original_aspect_ratio=decrease",
+        '-threads', '1', '-q:v', '4', dest]);
+      const bytes = await fs.readFile(dest);
+      if (sniffImage(bytes) === 'jpg' && !candidates.some(other => other.bytes.equals(bytes))) candidates.push({ time, bytes });
+    } catch { /* A missing timestamp does not invalidate the other candidates. */ }
+  }
+  if (!candidates.length) return [];
+  const prompt = `Recipe steps (numbered):\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}\n\nThe ${candidates.length} attached frames are numbered from 1, in attachment order: ${candidates.map(c => c.time + 's').join(', ')}.`;
+  const content = [{ type: 'text', text: prompt }, ...candidates.map(({ bytes }) => ({
+    type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytes.toString('base64') }
+  }))];
+  const result = await askAI(content, FRAME_SCHEMA, FRAME_SYSTEM, cfg);
+  const frames = [], used = new Set();
+  for (const match of Array.isArray(result.matches) ? result.matches : []) {
+    const { frame, step } = match || {};
+    const candidate = candidates[frame - 1];
+    if (!Number.isInteger(step) || step < 1 || step > steps.length ||
+        !Number.isInteger(frame) || !candidate || used.has(frame) || frames.some(item => item.step === step - 1)) continue;
+    const stored = await storeImage(candidate.bytes);
+    if (!stored?.image) continue;
+    frames.push({ step: step - 1, time: candidate.time, image: stored.image });
+    used.add(frame);
+    if (frames.length === 4) break;
+  }
+  return frames;
+}
+
 // Läuft als Hintergrund-Job (kann Minuten dauern – länger als Proxy-Timeouts); die App fragt den Stand ab.
 let videoQueue = Promise.resolve(); // immer nur ein Video gleichzeitig (Bandbreite, GPU)
 const videoJobs = new Map();
@@ -709,11 +774,12 @@ async function loadVideo(url, progress = () => {}) {
     const video = { title, uploader, duration: info.duration || null, transcript: stt.text, device: stt.device, why: stt.why, ms: Date.now() - t0 };
 
     let r;
-    if (aiConfig()) {
+    const cfg = aiConfig();
+    if (cfg) {
       progress(`KI liest das Rezept (${aiLabel()}) …`);
       const source = `Videotitel: ${title}\nKanal: ${uploader}\n\nBeschreibung:\n${description || '(keine)'}\n\n` +
         `Gesprochener Text (automatische Mitschrift):\n${stt.text || '(kein gesprochener Text)'}`;
-      const out = await askAI([{ type: 'text', text: source }], VIDEO_SCHEMA, VIDEO_SYSTEM);
+      const out = await askAI([{ type: 'text', text: source }], VIDEO_SCHEMA, VIDEO_SYSTEM, cfg);
       r = { ...tidy({ ...out, servings: out.servings || null }, cloudAI()), steps: (Array.isArray(out.steps) ? out.steps : []).map(x => clean(x, 500)).filter(Boolean).slice(0, 40) };
     } else {
       const items = ingredientsFromText(description);
@@ -721,7 +787,11 @@ async function loadVideo(url, progress = () => {}) {
       r = { ...tidy({ title, items }, false), steps: [] };
     }
     if (!r.title) r.title = title;
-    return { ...r, ...await img, source: url, video: { ...video, ms: Date.now() - t0 } };
+    const frames = await videoFrames({ url, file, info, dir, steps: r.steps, cfg, progress }).catch(e => {
+      if (e.code !== 'ENOENT') console.error('Video step images:', e.message);
+      return [];
+    });
+    return { ...r, ...await img, ...(frames.length ? { frames } : {}), source: url, video: { ...video, ms: Date.now() - t0 } };
   } finally {
     fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -893,9 +963,18 @@ async function storeRecipe(body) {
   const steps = Array.isArray(body.steps) ? body.steps.map(x => clean(x, 500)).filter(Boolean).slice(0, 40) : null;
   const pic = await recipePhoto(body.image);
   const existing = recipes.find(x => x.title.toLowerCase() === r.title.toLowerCase());
+  const frames = [];
+  if (steps?.length && Array.isArray(body.frames)) for (const f of body.frames.slice(0, 4)) {
+    if (!Number.isInteger(f?.step) || f.step < 0 || f.step >= steps.length ||
+        !Number.isFinite(f.time) || f.time < 0 || f.time > VIDEO_MAX_S ||
+        !/^\/img\/[a-f0-9]{16}\.jpg$/.test(f.image || '') || frames.some(item => item.step === f.step)) continue;
+    if (await exists(path.join(IMG_DIR, path.basename(f.image)))) frames.push({ step: f.step, time: f.time, image: f.image });
+  }
+  const frameData = Array.isArray(body.frames) || (steps?.length && JSON.stringify(steps) !== JSON.stringify(existing?.steps))
+    ? { frames } : {};
   let id = existing?.id;
-  if (existing) Object.assign(existing, { items: r.items, source, servings: servings || existing.servings || null, ...(steps?.length ? { steps } : {}), ...(pic || {}) });
-  else recipes.push({ id: id = newId(), title: r.title, source, servings, items: r.items, ...(steps?.length ? { steps } : {}), ...(pic || {}), added: Date.now() });
+  if (existing) Object.assign(existing, { items: r.items, source, servings: servings || existing.servings || null, ...(steps?.length ? { steps } : {}), ...frameData, ...(pic || {}) });
+  else recipes.push({ id: id = newId(), title: r.title, source, servings, items: r.items, ...(steps?.length ? { steps } : {}), ...frameData, ...(pic || {}), added: Date.now() });
   recipes.sort((a, b) => a.title.localeCompare(b.title, 'de'));
   return saveRecipes().then(() => id);
 }
@@ -1199,6 +1278,7 @@ const EN_MSG = [
   [/^Für den Screenshot-Import wird eine KI-Anbindung benötigt.*$/, 'Screenshot import needs an AI provider (More → AI provider).'],
   [/^Bild konnte nicht gelesen werden.*$/, 'Could not read the image (PNG, JPEG, WebP or GIF).'],
   [/^Wartet auf anderes Video …$/, 'Waiting for another video …'], [/^Video wird geladen …$/, 'Loading video …'],
+  [/^Bilder für die Kochschritte werden ausgewählt …$/, 'Selecting images for the cooking steps …'],
   [/^Ton wird verschriftet …$/, 'Transcribing audio …'], [/^KI liest das Rezept \((.*)\) …$/, 'AI is reading the recipe ($1) …'],
   [/^Für Videos wird die Spracherkennung \(Whisper\) benötigt\.$/, 'Videos need speech recognition (Whisper).'],
   [/^Das Video ist zu lang \(max\. (\d+) min\) oder konnte nicht geladen werden\.$/, 'The video is too long (max. $1 min) or could not be loaded.'],

@@ -152,7 +152,9 @@ node server.js   # http://localhost:8080
 
 Open any recipe with directions and select **Cook fullscreen**. Use **Back**, **Next**, or the arrow keys to navigate, and tap **Done** to tick off a step. Scaled ingredients are available alongside the steps. Saved recipes and Mealie recipes resume at the first unfinished step on this device.
 
-[Desktop screenshot](docs/screenshots/cook/desktop.png) · [Mobile screenshot](docs/screenshots/cook/mobile.png)
+Video imports can illustrate up to four cooking steps with stills from the source clip. This uses ffmpeg and the configured vision-capable Claude, OpenAI, or Ollama model. The selected model receives up to eight candidate stills per video. The Docker image includes ffmpeg. For a local Node install, install ffmpeg separately or set `FFMPEG_PATH`. Set `VIDEO_STEP_IMAGES=off` to skip frame matching. Reimport a recipe to add frames to a video saved before this feature.
+
+[Desktop screenshot](docs/screenshots/cook/desktop.png) · [Mobile screenshot](docs/screenshots/cook/mobile.png) · [Step with a video still](docs/screenshots/cook/video-still.png)
 
 ## Installing as an app (PWA)
 

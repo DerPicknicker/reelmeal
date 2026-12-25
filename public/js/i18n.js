@@ -11,6 +11,7 @@ document.documentElement.lang = LANG;
 // Werte mit "||": Singular||Plural (gewählt über {n})
 const EN = {
   'Zurück': 'Back', 'Weiter': 'Next',
+  'Bild zum Kochschritt': 'Cooking step illustration', 'Videobild · {time}': 'Video still · {time}',
   'Vollbild kochen': 'Cook fullscreen', 'Vollbild verlassen': 'Exit fullscreen',
   'Schritt {n} von {total}': 'Step {n} of {total}', '{n} von {total} erledigt': '{n} of {total} done',
   // Navigation, Kopf
