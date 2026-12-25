@@ -143,8 +143,10 @@
       </form>
       <form class="form" id="pcVerify" hidden>
         <label>Bestätigungscode<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,8}" required></label>
+        <button class="linkbtn" type="button" id="pcResend">Code erneut senden</button>
         <div class="line two"><button class="btn" type="button" id="pcCancel">Abbrechen</button><button class="btn primary" type="submit">Bestätigen</button></div>
       </form>
+      <button class="btn primary" id="pcRetrySave" type="button" hidden>Verbindung erneut speichern</button>
       <div class="form" id="pcConnected" hidden>
         <label class="check-row"><input type="checkbox" id="pcEnabled"><span>Automatisch synchronisieren</span></label>
         <div class="line two">

@@ -23,12 +23,14 @@ let status = null, active = false, ingredient = null, matches = [], listsKey = '
 
 function render(data) {
   status = data;
-  $('#pcLogin').hidden = data.challenge || (data.connected && data.problem !== 'auth');
+  $('#pcLogin').hidden = data.challenge || data.savePending || (data.connected && data.problem !== 'auth');
+  $('#pcRetrySave').hidden = !data.savePending;
   $('#pcVerify').hidden = !data.challenge;
-  $('#pcConnected').hidden = !data.connected || data.challenge;
+  $('#pcConnected').hidden = !data.connected || data.challenge || data.savePending;
   $('#pcEnabled').checked = data.enabled;
   $('#pcSync').disabled = active || data.busy || !data.enabled;
-  const statusText = data.challenge ? t('Gib den von Picnic gesendeten Code ein.')
+  const statusText = data.savePending ? t('Anmeldung bestätigt. Speichere die Verbindung erneut.')
+    : data.challenge ? t('Gib den von Picnic gesendeten Code ein.')
     : data.busy ? t('Picnic-Warenkorb wird synchronisiert …')
     : data.enabled ? data.lastSync ? t('Zuletzt synchronisiert: {date}', { date: new Date(data.lastSync).toLocaleString(LANG) }) : t('Synchronisierung aktiv.')
     : data.connected ? t('Verbunden. Synchronisierung pausiert.') : t('Nicht eingerichtet.');
@@ -65,7 +67,8 @@ async function submit(input) {
     render(next);
     return next;
   } catch (error) {
-    if (status) render(status);
+    const current = await getJSON(endpoint).catch(() => status);
+    if (current) render(current);
     showError(error.message);
     return null;
   } finally {
@@ -106,6 +109,14 @@ $('#pcVerify').addEventListener('submit', event => {
   event.target.reset();
   submit({ action: 'verify', ...values });
 });
+$('#pcResend').addEventListener('click', async () => {
+  if (!await submit({ action: 'resend' })) return;
+  const form = $('#pcVerify');
+  form.reset();
+  $('#pcStatus').textContent = t('Neuer Code gesendet. Der vorherige Code ist ungültig.');
+  form.elements.code.focus();
+});
+$('#pcRetrySave').addEventListener('click', () => submit({ action: 'retrySave' }));
 $('#pcCancel').addEventListener('click', () => submit({ action: 'cancel' }));
 $('#pcEnabled').addEventListener('change', event => submit({ action: 'toggle', enabled: event.target.checked }));
 $('#pcSync').addEventListener('click', () => submit({ action: 'sync' }));

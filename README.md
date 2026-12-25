@@ -150,7 +150,7 @@ node server.js   # http://localhost:8080
 
 ## Picnic cart sync
 
-Open **More → Picnic** and connect a Picnic account for Germany, the Netherlands, or France. Choose how to receive the verification code if Picnic asks for one. The password is used for sign-in and the session token is stored server-side with restricted file permissions. The connection is shared by devices that use this ReelMeal server.
+Open **More → Picnic** and connect a Picnic account for Germany, the Netherlands, or France. Choose how to receive the verification code if Picnic asks for one. **Resend code** requests a fresh code and invalidates the previous one. If storage is temporarily unavailable after verification, **Retry saving the connection** can finish the connection without consuming a second code. The password is used for sign-in and the session token is stored server-side with restricted file permissions. The connection is shared by devices that use this ReelMeal server.
 
 Under **Match ingredients**, choose a Picnic product and enter its pack size in grams, milliliters or pieces. Use **Packs per meal** when the recipe uses an incompatible unit. Saved matches are reused. Then turn on **Sync automatically**. The server combines non-pantry ingredients from today’s and upcoming planned recipes, scales them to the plan’s portions, and rounds up to whole packs. Adding, editing, or removing a meal updates the quantities ReelMeal manages, alongside items you added yourself. Use **Sync now** to restore planned quantities after changes made directly in Picnic.
 

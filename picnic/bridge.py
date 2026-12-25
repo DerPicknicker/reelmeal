@@ -40,6 +40,9 @@ def run(request):
         except Picnic2FARequired:
             client.generate_2fa_code(request["channel"])
             return {"challenge": True, "token": client.session.auth_token, "device": client.device_id}
+    if action == "resend":
+        client.generate_2fa_code(request["channel"])
+        return {"challenge": True, "token": client.session.auth_token, "device": client.device_id}
     if action == "verify":
         client.verify_2fa_code(request["code"])
     if action in ("login", "verify"):
@@ -64,10 +67,11 @@ def run(request):
 
 
 def main():
+    request = json.load(sys.stdin)
     try:
-        result = run(json.load(sys.stdin))
+        result = run(request)
     except Picnic2FAError:
-        result = {"error": "invalidCode"}
+        result = {"error": "invalidCode" if request["action"] == "verify" else "remote"}
     except PicnicAuthError:
         result = {"error": "auth"}
     except (PicnicAPIError, PicnicParseError, RequestException, ValueError):

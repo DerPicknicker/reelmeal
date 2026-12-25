@@ -10,6 +10,10 @@ document.documentElement.lang = LANG;
 
 // Werte mit "||": Singular||Plural (gewählt über {n})
 const EN = {
+  'Code erneut senden': 'Resend code',
+  'Neuer Code gesendet. Der vorherige Code ist ungültig.': 'New code sent. The previous code is invalid.',
+  'Verbindung erneut speichern': 'Retry saving the connection',
+  'Anmeldung bestätigt. Speichere die Verbindung erneut.': 'Sign-in verified. Retry saving the connection.',
   'Zutaten aus heutigen und zukünftigen Mahlzeiten mit dem Picnic-Warenkorb synchronisieren.': 'Sync ingredients for today’s and upcoming meals to your Picnic cart.',
   'Land': 'Country', 'E-Mail': 'Email', 'Passwort': 'Password', 'Bestätigungscode per': 'Send verification code by',
   'Mit Picnic verbinden': 'Connect Picnic', 'Bestätigungscode': 'Verification code', 'Bestätigen': 'Verify',

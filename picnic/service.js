@@ -36,12 +36,18 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
   const file = path.join(dataDir, 'picnic.json');
   let config = empty(), pending, products = new Map(), queue = Promise.resolve(), timer;
   let problem = '', lastSync = null, needs = [], busy = false;
+  const challengeTTL = 5 * 60000;
 
   async function save(next) {
     await fs.mkdir(dataDir, { recursive: true });
     const temp = file + '.tmp';
-    await fs.writeFile(temp, JSON.stringify(next), { mode: 0o600 });
-    await fs.rename(temp, file);
+    try {
+      await fs.writeFile(temp, JSON.stringify(next), { mode: 0o600 });
+      await fs.rename(temp, file);
+    } catch (error) {
+      await fs.rm(temp, { force: true }).catch(() => {});
+      throw error;
+    }
     config = next;
   }
 
@@ -53,7 +59,8 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
 
   const status = () => ({
     connected: Boolean(config.token), enabled: config.enabled, country: config.country || '',
-    challenge: Boolean(pending && pending.expires > Date.now()), busy, problem, lastSync, needs,
+    challenge: Boolean(pending && pending.expires > Date.now() && !pending.account),
+    savePending: Boolean(pending?.account && pending.expires > Date.now()), busy, problem, lastSync, needs,
     mappings: Object.entries(config.mappings).map(([key, mapping]) => ({ key, ...mapping }))
   });
 
@@ -174,7 +181,10 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
   }
 
   async function connect(account, country) {
-    if (config.token && (account.account !== config.account || country !== config.country)) throw fail('disconnectFirst');
+    if (config.token && (account.account !== config.account || country !== config.country)) {
+      pending = null;
+      throw fail('disconnectFirst');
+    }
     const same = account.account === config.account && country === config.country;
     await save({ ...(same ? config : empty()), enabled: same && config.enabled,
       country, account: account.account, token: account.token, device: account.device });
@@ -192,17 +202,31 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       const password = typeof input.password === 'string' ? input.password : '';
       if (!['DE', 'NL', 'FR'].includes(country) || !email || !password || password.length > 500) throw fail('invalid');
       pending = null;
-      const login = await call({ action: 'login', country, email, password, channel: input.channel === 'EMAIL' ? 'EMAIL' : 'SMS',
+      const channel = input.channel === 'EMAIL' ? 'EMAIL' : 'SMS';
+      const login = await call({ action: 'login', country, email, password, channel,
         device: country === config.country ? config.device : undefined });
-      if (login.challenge && login.token) pending = { country, token: login.token, device: login.device, expires: Date.now() + 5 * 60000 };
-      else if (login.account) await connect(login, country);
-      else throw fail('auth');
+      if (login.challenge && login.token) {
+        pending = { country, channel, token: login.token, device: login.device, expires: Date.now() + challengeTTL };
+      } else if (login.account) {
+        pending = { country, account: login, expires: Date.now() + challengeTTL };
+        await connect(login, country);
+      } else throw fail('auth');
+    } else if (input.action === 'resend') {
+      if (!pending || pending.account || pending.expires < Date.now()) throw fail('invalidCode');
+      const { country, channel, token, device } = pending;
+      const result = await call({ action: 'resend', country, channel, token, device });
+      if (!result.challenge) throw fail('remote');
+      pending = { ...pending, token: result.token || token, device: result.device || device, expires: Date.now() + challengeTTL };
     } else if (input.action === 'verify') {
       const code = safeText(input.code, 8);
-      if (!pending || pending.expires < Date.now() || !/^\d{4,8}$/.test(code)) throw fail('invalidCode');
+      if (!pending || pending.account || pending.expires < Date.now() || !/^\d{4,8}$/.test(code)) throw fail('invalidCode');
       const { country, token, device } = pending;
       const account = await call({ action: 'verify', country, token, device, code });
+      pending = { country, account, expires: Date.now() + challengeTTL };
       await connect(account, country);
+    } else if (input.action === 'retrySave') {
+      if (!pending?.account || pending.expires < Date.now()) throw fail('auth');
+      await connect(pending.account, pending.country);
     } else if (input.action === 'cancel') {
       pending = null;
     } else if (input.action === 'disconnect') {
