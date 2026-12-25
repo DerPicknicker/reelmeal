@@ -434,7 +434,7 @@ export async function openRecipeRef(ref, servings, opts = {}) {
   $('#rTitle').textContent = t('Rezept wird geladen …');
   $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
-  $('#rAdd').disabled = true; $('#rPlan').hidden = true;
+  $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Wird geladen …')}`);
   if (!dlg.open) dlg.showModal();
   try {
@@ -448,7 +448,7 @@ export async function showPlanIngredients(dates) {
   $('#rTitle').textContent = t('Zutaten für den Plan');
   $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
-  $('#rAdd').disabled = true; $('#rPlan').hidden = true;
+  $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Zutaten werden zusammengestellt …')}`);
   if (!dlg.open) dlg.showModal();
   try {
