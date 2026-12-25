@@ -54,8 +54,9 @@ def run(request):
     if action == "search":
         result = client.search(request["query"])
         products = [{"id": item.id, "name": item.name, "size": item.unit_quantity,
+                     "sizeHint": item.unit_quantity_sub, "maxCount": item.max_count,
                      "price": item.display_price} for item in result.items if item.id and item.name]
-        return {"products": products[:12], "token": client.session.auth_token}
+        return {"products": products[:30], "token": client.session.auth_token}
 
     if action == "add":
         cart = client.add_product(request["id"], request["count"])

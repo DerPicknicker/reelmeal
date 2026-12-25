@@ -3,14 +3,15 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nameKey } from '../public/shared/groups.js';
-import { parseNote, scaleNote } from '../public/shared/qty.js';
+import { scaleNote } from '../public/shared/qty.js';
+import { chooseProduct, combineIngredient, listedIngredient, productID } from './matching.js';
 
 const bridge = fileURLToPath(new URL('./bridge.py', import.meta.url));
 const python = process.env.PICNIC_PYTHON || 'python3';
 const fail = code => Object.assign(new Error(code), { code });
 const own = (obj, key) => Object.hasOwn(obj, key) ? obj[key] : undefined;
 const cartCount = (counts, id) => own(counts, id) || 0;
-const empty = () => ({ mappings: {}, ledger: {}, enabled: false });
+const empty = () => ({ mappings: {}, automatic: {}, ledger: {}, enabled: false });
 const safeText = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 
 function request(payload) {
@@ -32,10 +33,11 @@ function localDate() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
+export function createPicnic({ dataDir, plan, list = () => [], loadRecipe, call = request }) {
   const file = path.join(dataDir, 'picnic.json');
   let config = empty(), pending, products = new Map(), queue = Promise.resolve(), timer;
-  let problem = '', lastSync = null, needs = [], busy = false;
+  let problem = '', lastSync = null, needs = [], busy = false, automaticMatches = [];
+  const catalogue = new Map();
   const challengeTTL = 5 * 60000;
 
   async function save(next) {
@@ -60,7 +62,7 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
   const status = () => ({
     connected: Boolean(config.token), enabled: config.enabled, country: config.country || '',
     challenge: Boolean(pending && pending.expires > Date.now() && !pending.account),
-    savePending: Boolean(pending?.account && pending.expires > Date.now()), busy, problem, lastSync, needs,
+    savePending: Boolean(pending?.account && pending.expires > Date.now()), busy, problem, lastSync, needs, automaticMatches,
     mappings: Object.entries(config.mappings).map(([key, mapping]) => ({ key, ...mapping }))
   });
 
@@ -71,8 +73,23 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
     return result;
   }
 
-  async function requirements() {
+  async function candidates(key, name, force) {
+    const cached = catalogue.get(key);
+    if (!force && cached && cached.until > Date.now()) return cached.products;
+    const result = await picnic('search', { query: name });
+    if (!Array.isArray(result.products)) throw fail('remote');
+    catalogue.set(key, { products: result.products, until: Date.now() + 15 * 60000 });
+    while (catalogue.size > 200) catalogue.delete(catalogue.keys().next().value);
+    return result.products;
+  }
+
+  async function requirements(automatic = false, force = false) {
     const entries = new Map(), recipes = new Map(), currentDate = localDate();
+    const entryFor = name => {
+      const key = nameKey(name);
+      if (!entries.has(key)) entries.set(key, { name, planned: [], listed: [] });
+      return entries.get(key);
+    };
     for (const [date, meal] of Object.entries(plan())) {
       if (date < currentDate || !meal.recipe) continue;
       const ref = `${meal.recipe.kind}/${meal.recipe.id}`;
@@ -80,39 +97,67 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       const recipe = recipes.get(ref);
       for (const item of recipe?.items || []) {
         if (item.pantry) continue;
-        const key = nameKey(item.name), factor = recipe.servings ? meal.servings / recipe.servings : 1;
-        const entry = entries.get(key) || { name: item.name, notes: [] };
-        entry.notes.push(scaleNote(item.note, factor) || '');
-        entries.set(key, entry);
+        const factor = recipe.servings ? meal.servings / recipe.servings : 1;
+        entryFor(item.name).planned.push({ title: meal.title, note: scaleNote(item.note, factor) || '' });
       }
     }
-    const wanted = new Map(), blocked = new Set(), missing = [];
-    for (const [key, entry] of entries) {
-      const match = own(config.mappings, key);
-      const review = () => missing.push({ key, name: entry.name, notes: [...new Set(entry.notes)].slice(0, 7) });
-      if (!match) { review(); continue; }
-      const total = wanted.get(match.id) || { volume: 0, packs: 0, size: match.size, unit: match.unit };
-      if (match.unit === 'fixed') {
-        total.packs += entry.notes.length * match.size;
-      } else {
-        const notes = entry.notes.map(parseNote);
-        if (notes.some(note => note.others.length || !note.terms.length || note.terms.some(term =>
-          (term.unit || 'Stück') !== match.unit || !Number.isFinite(term.amount) || term.amount < 0))) {
-          blocked.add(match.id);
+    for (const item of list()) {
+      const contribution = listedIngredient(item);
+      if (contribution) entryFor(item.name).listed.push(contribution);
+    }
+
+    const wanted = new Map(), blocked = new Set(), missing = [], matches = [];
+    const selected = {};
+    function supply(id, { unit, size, volume = 0, packs = 0 }) {
+      const current = wanted.get(id) || { volume: 0, packs: 0 };
+      if (unit && current.unit && (current.unit !== unit || current.size !== size)) return false;
+      if (unit) Object.assign(current, { unit, size });
+      current.volume += volume;
+      current.packs += packs;
+      wanted.set(id, current);
+      return true;
+    }
+    for (const [key, { name, planned, listed }] of entries) {
+      const need = combineIngredient(planned, listed);
+      const review = () => missing.push({ key, name, notes: need.notes });
+      const manual = own(config.mappings, key);
+      if (manual) {
+        if (manual.unit === 'fixed') {
+          supply(manual.id, { packs: need.fixedCount * manual.size });
+        } else if (need.hasUnparsed || need.hasUnmeasured || need.amounts.size !== 1 || !need.amounts.has(manual.unit)) {
+          blocked.add(manual.id);
           review();
-          continue;
+        } else {
+          supply(manual.id, { unit: manual.unit, size: manual.size, volume: need.amounts.get(manual.unit) });
         }
-        total.volume += notes.flatMap(note => note.terms).reduce((sum, term) => sum + term.amount, 0);
+        continue;
       }
-      wanted.set(match.id, total);
+      const previous = own(config.automatic, key);
+      const canChoose = automatic && !need.hasUnparsed && need.amounts.size <= 1 &&
+        (need.amounts.size > 0 || need.hasUnmeasured);
+      const match = canChoose ? chooseProduct(name, need, await candidates(key, name, force)) : null;
+      if (match && supply(match.id, match.amount === null ? { packs: match.count }
+        : { unit: match.unit, size: match.size, volume: match.amount })) {
+        Object.defineProperty(selected, key, { value: match, enumerable: true });
+        matches.push({ key, ingredient: name, ...match });
+      } else {
+        if (previous) {
+          blocked.add(previous.id);
+          Object.defineProperty(selected, key, { value: previous, enumerable: true });
+        }
+        review();
+      }
     }
-    needs = missing;
+
     const counts = new Map();
     for (const [id, { volume, packs, size }] of wanted) {
-      const count = packs + Math.ceil(volume / size - 1e-8);
+      const count = packs + (volume ? Math.ceil(volume / size - 1e-8) : 0);
       if (count > 99) throw fail('limit');
       if (!blocked.has(id)) counts.set(id, count);
     }
+    if (automatic && JSON.stringify(config.automatic) !== JSON.stringify(selected)) await save({ ...config, automatic: selected });
+    needs = missing;
+    automaticMatches = matches;
     return { counts, blocked };
   }
 
@@ -120,7 +165,7 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
     if (!config.token || !config.enabled) return;
     busy = true;
     try {
-      const { counts, blocked } = await requirements();
+      const { counts, blocked } = await requirements(true, force);
       const ids = new Set([...Object.keys(config.ledger), ...counts.keys()]);
       if (!config.journal && !force && ![...ids].some(id =>
         !blocked.has(id) && (own(config.ledger, id)?.target || 0) !== (counts.get(id) || 0))) {
@@ -140,7 +185,9 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
         if (applied !== 0 || counts.has(id)) ids.add(id);
         await save({ ...config, ledger, journal: null });
       }
-      for (const id of ids) {
+      const order = [...ids].sort((a, b) => Number(counts.has(b)) - Number(counts.has(a)));
+      let didUpdate = false;
+      for (const id of order) {
         if (blocked.has(id)) continue;
         const target = counts.get(id) || 0;
         const prev = own(config.ledger, id) || { target: 0, owned: 0, total: 0 };
@@ -158,6 +205,7 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
           await save({ ...config, journal: { id, before, owned, delta } });
           cart = (await picnic(delta > 0 ? 'add' : 'remove', { id, count: Math.abs(delta) })).counts;
           if (cartCount(cart, id) !== before + delta) throw fail('cartChanged');
+          didUpdate = true;
         }
         const ledger = { ...config.ledger };
         if (target) ledger[id] = { target, total: cartCount(cart, id), owned: target };
@@ -166,8 +214,11 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       }
       lastSync = new Date().toISOString();
       problem = '';
+      if (didUpdate) console.log('Picnic: cart synchronization completed.');
     } catch (error) {
-      problem = error.code === 'ENOENT' ? 'storage' : error.code || 'storage';
+      const code = error.code === 'ENOENT' ? 'storage' : error.code || 'storage';
+      if (problem !== code) console.warn('Picnic: cart synchronization failed (%s).', code);
+      problem = code;
     } finally { busy = false; }
   }
 
@@ -190,10 +241,12 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       country, account: account.account, token: account.token, device: account.device });
     pending = null;
     products = new Map();
+    catalogue.clear();
+    automaticMatches = [];
     problem = '';
     needs = [];
-    await requirements().catch(error => { problem = error.code || 'recipe'; });
-    schedule();
+    if (config.enabled) schedule();
+    else await requirements().catch(error => { problem = error.code || 'recipe'; });
   }
 
   async function action(input) {
@@ -233,6 +286,8 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       await save({ ...config, token: null, enabled: false });
       pending = null;
       products = new Map();
+      catalogue.clear();
+      automaticMatches = [];
       problem = '';
       lastSync = null;
       needs = [];
@@ -242,14 +297,15 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       problem = '';
       schedule();
     } else if (input.action === 'review') {
-      if (config.token) await requirements().catch(error => { problem = error.code || 'recipe'; });
+      if (config.enabled) schedule();
+      else if (config.token) await requirements().catch(error => { problem = error.code || 'recipe'; });
     } else if (input.action === 'search') {
       const query = safeText(input.query);
       if (query.length < 2) throw fail('invalid');
       const result = await picnic('search', { query });
       for (const product of result.products) products.set(product.id, product);
       while (products.size > 100) products.delete(products.keys().next().value);
-      return { ...status(), products: result.products };
+      return { ...status(), products: result.products.slice(0, 12) };
     } else if (input.action === 'map' || input.action === 'unmap') {
       const key = nameKey(safeText(input.key, 200));
       if (!config.token || !key) throw fail('invalid');
@@ -257,15 +313,15 @@ export function createPicnic({ dataDir, plan, loadRecipe, call = request }) {
       if (input.action === 'unmap') delete mappings[key];
       else {
         const product = products.get(input.id), unit = input.unit, size = Number(input.size);
-        if (!product || !/^[a-z0-9][\w-]{0,80}$/i.test(product.id) || !['g', 'ml', 'Stück', 'fixed'].includes(unit) ||
+        if (!product || !productID(product.id) || !['g', 'ml', 'Stück', 'fixed'].includes(unit) ||
             !Number.isInteger(size) || size <= 0 || size > (unit === 'fixed' ? 99 : 100000)) throw fail('invalid');
         if (Object.entries(mappings).some(([other, m]) => other !== key && m.id === product.id && (m.unit !== unit || m.size !== size)))
           throw fail('packageConflict');
         Object.defineProperty(mappings, key, { value: { id: product.id, name: product.name, unit, size }, enumerable: true });
       }
       await save({ ...config, mappings });
-      await requirements().catch(error => { problem = error.code || 'recipe'; });
-      schedule();
+      if (config.enabled) schedule();
+      else await requirements().catch(error => { problem = error.code || 'recipe'; });
     } else if (input.action === 'sync') {
       if (!config.enabled) throw fail('disabled');
       await sync(true);

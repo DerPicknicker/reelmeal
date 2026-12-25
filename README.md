@@ -152,7 +152,11 @@ node server.js   # http://localhost:8080
 
 Open **More → Picnic** and connect a Picnic account for Germany, the Netherlands, or France. Choose how to receive the verification code if Picnic asks for one. **Resend code** requests a fresh code and invalidates the previous one. If storage is temporarily unavailable after verification, **Retry saving the connection** can finish the connection without consuming a second code. The password is used for sign-in and the session token is stored server-side with restricted file permissions. The connection is shared by devices that use this ReelMeal server.
 
-Under **Match ingredients**, choose a Picnic product and enter its pack size in grams, milliliters or pieces. Use **Packs per meal** when the recipe uses an incompatible unit. Saved matches are reused. Then turn on **Sync automatically**. The server combines non-pantry ingredients from today’s and upcoming planned recipes, scales them to the plan’s portions, and rounds up to whole packs. Adding, editing, or removing a meal updates the quantities ReelMeal manages, alongside items you added yourself. Use **Sync now** to restore planned quantities after changes made directly in Picnic.
+Turn on **Sync automatically** to include ingredients from today’s and upcoming meals, as well as open shopping-list items added from recipes. A recipe added to both is counted once for the overlapping quantities.
+
+ReelMeal searches Picnic for matching products and chooses the pack size that covers the requested amount with the least surplus. For example, 390 g fits a 400 g pack, and 520 g fits a 600 g pack if that is the next size available. Ingredients without a clear match appear under **Review ingredients**. Open an automatic match to choose a different product or pack manually. Manual matches take priority, and quantities added directly in Picnic stay alongside ReelMeal’s managed quantities.
+
+Use **Sync now** to refresh product matches and restore planned quantities after changes made directly in Picnic.
 
 For a local Node install, use Python 3.13 or later:
 

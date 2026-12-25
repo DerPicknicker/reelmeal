@@ -1054,6 +1054,7 @@ async function loadRecipe(ref) {
 const picnic = createPicnic({
   dataDir: DATA_DIR,
   plan: () => state.plan,
+  list: () => state.items,
   loadRecipe: ref => ref.kind === 'saved' ? Promise.resolve(recipes.find(r => r.id === ref.id)) : loadRecipe(ref)
 });
 
@@ -1332,7 +1333,8 @@ const server = http.createServer(async (req, res) => {
       if (changed || op.opId) { state.version++; await saveState(); broadcast(); }
       if (changed) {
         recordChange(before, validDevice(op.device));
-        if (op.type === 'planSet' || op.type === 'planDel') picnic.schedule();
+        if (['planSet', 'planDel', 'add', 'edit', 'delete', 'toggle', 'setChecked', 'uncheckAll', 'removeChecked', 'restore'].includes(op.type))
+          picnic.schedule();
       }
       return json(res, 200, { version: state.version });
     }
