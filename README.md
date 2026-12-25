@@ -148,6 +148,49 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+
+## Fullscreen cook mode
+
+Open any recipe with directions and select **Cook fullscreen**. Use **Back**, **Next**, or the arrow keys to navigate, and tap **Done** to tick off a step. Scaled ingredients are available alongside the steps. Saved recipes and Mealie recipes resume at the first unfinished step on this device.
+
+Video imports can illustrate up to four cooking steps with stills from the source clip. This uses ffmpeg and the configured vision-capable Claude, OpenAI, or Ollama model. The selected model receives up to eight candidate stills per video. The Docker image includes ffmpeg. For a local Node install, install ffmpeg separately or set `FFMPEG_PATH`. Set `VIDEO_STEP_IMAGES=off` to skip frame matching. Reimport a recipe to add frames to a video saved before this feature.
+
+[Desktop screenshot](docs/screenshots/cook/desktop.png) · [Mobile screenshot](docs/screenshots/cook/mobile.png) · [Step with a video still](docs/screenshots/cook/video-still.png)
+
+## Exporting a recipe as PDF
+
+Open a recipe, adjust the servings, and choose **Export PDF**. The download fits the complete recipe on one portrait A4 page. Include the recipe photo and up to four screenshots if you like. Longer recipes use smaller type to stay on one page. Labels follow the app language.
+
+[Sample recipe PDF with screenshots](output/pdf/recipe-export-example.pdf)
+
+## Picnic cart sync
+
+Open **More → Picnic** and connect a Picnic account for Germany, the Netherlands, or France. Choose how to receive the verification code if Picnic asks for one. **Resend code** requests a fresh code and invalidates the previous one. If storage is temporarily unavailable after verification, **Retry saving the connection** can finish the connection without consuming a second code. The password is used for sign-in and the session token is stored server-side with restricted file permissions. The connection is shared by devices that use this ReelMeal server.
+
+Turn on **Sync automatically** to include ingredients from today’s and upcoming meals, as well as open shopping-list items added from recipes. A recipe added to both is counted once for the overlapping quantities.
+
+ReelMeal searches Picnic for matching products and chooses the pack size that covers the requested amount with the least surplus. For example, 390 g fits a 400 g pack, and 520 g fits a 600 g pack if that is the next size available. Ingredients without a clear match appear under **Review ingredients**. Open an automatic match to choose a different product or pack manually. Manual matches take priority, and quantities added directly in Picnic stay alongside ReelMeal’s managed quantities.
+
+Use **Sync now** to refresh product matches and restore planned quantities after changes made directly in Picnic.
+
+For a local Node install, use Python 3.13 or later:
+
+```sh
+python3.13 -m venv .venv-picnic
+.venv-picnic/bin/pip install -r picnic/requirements.txt
+PICNIC_PYTHON="$PWD/.venv-picnic/bin/python" npm start
+```
+
+The branch’s Dockerfile includes Python and the pinned Picnic package. Build the image locally with `docker build -t reelmeal-picnic .` and use `REELMEAL_IMAGE=reelmeal-picnic docker compose up -d` to run it with Compose.
+## Recipe calories and source confidence
+
+Recipe details show calories when the import source supplies a figure. ReelMeal looks for calorie claims in video captions and transcripts, recipe pages, screenshot text, and Mealie recipe descriptions. Published recipe nutrition metadata is also supported. Open the calorie row to see the source excerpt and confidence rating.
+
+The confidence rating describes how clearly the source supports the displayed figure and its serving basis. When a model reads the recipe, it rates the claim and quotes the evidence. Text claims are checked against the source before they can be shown as model assessments. An unspecified basis, conflicting figures, or screenshot transcription limits confidence. Calories are carried over when you save the recipe. A declared whole-recipe figure can also be scaled when the original serving count is known.
+## Importing multiple recipe links
+
+Under **Recipes**, paste up to 20 links to recipe pages, Reels, or Shorts, one per line, and select **Start import**. ReelMeal processes the batch in order. Review and save the recipes separately, and retry failed entries from the queue. The server continues queued work if you navigate away. The current browser tab remembers its entries on reload, and completed server jobs stay available for one hour.
+
 ## Installing as an app (PWA)
 
 Served over HTTPS (e.g. `https://shop.example.com`), the list can be installed as an app:
@@ -165,7 +208,7 @@ The **Recipes** section shows two libraries:
   (mode 600), survive container rebuilds and are never sent back to the app. `MEALIE_URL` / `MEALIE_TOKEN` in `.env` are only defaults.
 
 A recipe can be opened directly by link: `/?recipe=saved/<id>` or `/?recipe=mealie/<slug>` (`GET /api/recipes` lists the IDs),
-for example from a kitchen display that shows recipes on a voice command. `&cook=1` opens the cooking view (method on top and expanded),
+for example from a kitchen display that shows recipes on a voice command. `&cook=1` opens fullscreen cook mode,
 `&servings=4` sets the servings.
 
 In the method you can tick off steps (the device remembers them for 12 hours), and each step lists the ingredients it mentions

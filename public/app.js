@@ -24,7 +24,7 @@ function sharedLink() {
 }
 
 // Rezept direkt öffnen, z. B. per Sprache vom Küchen-Display: /?recipe=saved/<id> bzw. /?recipe=mealie/<slug>
-// &cook=1: Kochansicht (Zubereitung oben und aufgeklappt) · &servings=4: Portionen
+// &cook=1: Kochansicht (Vollbild mit einzelnen Schritten) · &servings=4: Portionen
 function recipeLink() {
   const p = new URLSearchParams(location.search), ref = p.get('recipe');
   if (!ref) return;
