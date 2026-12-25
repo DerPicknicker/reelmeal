@@ -16,6 +16,7 @@ import { mergeNotes, scaleNote, addLabel } from './public/shared/qty.js';
 import { normalize, applyOp, clean, canSee, canSeeSub } from './public/shared/ops.js';
 import { createPicnic } from './picnic/service.js';
 import { CALORIE_PROPERTY, CALORIE_PROMPT, recipeCalories, structuredCalories, validateCalories } from './recipe-calories.js';
+import { renderRecipePDF } from './recipe-pdf.js';
 import { parseSpoken, guessTab } from './public/shared/speech.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1517,6 +1518,15 @@ const server = http.createServer(async (req, res) => {
     if (m && m[1] === 'saved' && req.method === 'DELETE') {
       recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes(); picnic.schedule();
       return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/recipe-pdf') {
+      const body = await readBody(req, 8_000_000);
+      const document = await renderRecipePDF(body, wantsEn(req) ? 'en' : 'de');
+      res.writeHead(200, {
+        'content-type': 'application/pdf', 'content-length': document.length,
+        'content-disposition': 'attachment; filename="recipe.pdf"', 'cache-control': 'no-store'
+      });
+      return res.end(document);
     }
     if (req.method === 'POST' && url.pathname === '/api/recipes') {
       const id = await storeRecipe(await readBody(req, 200_000));

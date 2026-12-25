@@ -367,13 +367,18 @@
     <h3 id="pdfTitle">Rezept als PDF</h3>
     <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
   </div>
-  <div class="dlg-body form">
+  <div class="dlg-body">
+    <p class="pdf-paper"><b>A4</b> <span>Eine Seite · Hochformat</span></p>
     <label class="check-row" id="pdfPhotoRow"><input type="checkbox" id="pdfPhoto" checked><span>Rezeptfoto einfügen</span></label>
-    <label>Screenshots oder Fotos<input type="file" id="pdfFiles" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label>
-    <p class="hint">Bis zu 4 Bilder, je höchstens 5 MB. Wähle im Druckdialog „Als PDF speichern“.</p>
+    <div class="pdf-files">
+      <label for="pdfFiles">Screenshots oder Fotos</label>
+      <input type="file" id="pdfFiles" accept="image/png,image/jpeg,image/webp,image/gif" multiple aria-describedby="pdfFileHint pdfSelection">
+      <p class="hint" id="pdfFileHint">Optional, bis zu 4 Bilder mit je 5 MB.</p>
+      <p class="hint" id="pdfSelection" aria-live="polite"></p>
+    </div>
     <p id="pdfError" class="msg err" role="alert" hidden></p>
   </div>
-  <div class="dlg-actions"><button class="btn primary" id="pdfPrint">Druckdialog öffnen</button></div>
+  <div class="dlg-actions"><button class="btn primary" id="pdfPrint">PDF herunterladen</button></div>
 </dialog>
 
 <!-- Tag für ein Rezept wählen -->

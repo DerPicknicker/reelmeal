@@ -271,8 +271,8 @@ setupRecipePDF(() => ({
   image: cur.r.image,
   servings: cur.servings,
   scale: cur.mult,
-  items: cur.r.items.map(it => ({ name: it.name, note: scaleNote(it.note, factor()) })),
-  steps: (cur.r.steps || []).map(step => stepHtml(step, factor()))
+  items: cur.r.items.map(it => ({ name: it.name, note: scaleNote(it.note, factor()) || '' })),
+  steps: (cur.r.steps || []).map((_, index) => $(`#rSteps [data-step="${index}"] .st`).textContent)
 }));
 const fmtMult = m => '×' + (Math.floor(m) || '') + (m % 1 ? '½' : ''); // ×½, ×1, ×1½ …
 const calorieScope = {

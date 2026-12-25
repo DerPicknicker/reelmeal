@@ -488,3 +488,25 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .imp-info small { display: block; color: var(--muted); }
 .imp-info .imp-error { color: var(--danger); }
 .imp-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+#pdfDlg[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(390px, 85dvh);
+  max-width: 460px;
+}
+#pdfDlg .dlg-head { padding: 14px 12px 8px 18px; }
+#pdfDlg .dlg-body { padding: 4px 18px 16px; }
+.pdf-paper {
+  display: flex; gap: 10px; align-items: baseline; margin: 0 0 12px; padding: 10px 12px;
+  border-radius: 10px; background: var(--surface-2); color: var(--text);
+}
+.pdf-paper span { color: var(--muted); font-size: .88rem; }
+.pdf-files { display: grid; gap: 6px; margin-top: 12px; }
+.pdf-files label { font-weight: 700; }
+.pdf-files input { width: 100%; color: var(--text); }
+.pdf-files input::file-selector-button {
+  margin-inline-end: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.pdf-files .hint { margin: 0; overflow-wrap: anywhere; }
+#pdfSelection:empty { display: none; }

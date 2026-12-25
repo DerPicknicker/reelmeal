@@ -159,7 +159,7 @@ Video imports can illustrate up to four cooking steps with stills from the sourc
 
 ## Exporting a recipe as PDF
 
-Open a recipe, adjust the servings, and choose **Export PDF**. The A4 layout includes the scaled ingredients and directions. Keep the recipe photo selected if you want it on the card, and attach up to four screenshots or photos for an appendix. Select **Save as PDF** in the browser print dialog.
+Open a recipe, adjust the servings, and choose **Export PDF**. The download fits the complete recipe on one portrait A4 page. Include the recipe photo and up to four screenshots if you like. Longer recipes use smaller type to stay on one page. Labels follow the app language.
 
 [Sample recipe PDF with screenshots](output/pdf/recipe-export-example.pdf)
 
