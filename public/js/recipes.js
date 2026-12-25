@@ -444,7 +444,7 @@ $('#rAdd').addEventListener('click', () => {
   r.items.forEach((it, n) => {
     if (!cur.sel[n]) return;
     const group = GROUPS.lebensmittel.includes(it.group) && it.group !== 'Sonstiges' ? it.group : classify(it.name, state.history) || 'Sonstiges';
-    items.push({ id: rid(), name: state.history[nameKey(it.name)]?.name || it.name, tab: 'lebensmittel', group, note: week ? it.note : addLabel(scaleNote(it.note, f), label) });
+    items.push({ id: rid(), name: state.history[nameKey(it.name)]?.name || it.name, tab: 'lebensmittel', group, recipeList: true, note: week ? it.note : addLabel(scaleNote(it.note, f), label) });
   });
   if (!items.length) return;
   if (!week && r.title && wantsSave()) saveRecipe().catch(() => {});

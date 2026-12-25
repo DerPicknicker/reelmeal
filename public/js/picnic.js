@@ -36,12 +36,19 @@ function render(data) {
     : data.connected ? t('Verbunden. Synchronisierung pausiert.') : t('Nicht eingerichtet.');
   if ($('#pcStatus').textContent !== statusText) $('#pcStatus').textContent = statusText;
 
-  const key = JSON.stringify([data.needs, data.mappings]);
+  const matches = data.automaticMatches || [];
+  const key = JSON.stringify([data.needs, data.mappings, matches]);
   if (key !== listsKey) {
     listsKey = key;
     $('#pcReview').hidden = !data.needs.length;
     $('#pcNeeded').innerHTML = data.needs.map(item =>
       `<button class="btn" type="button" data-need="${esc(item.key)}"><b>${esc(item.name)}</b><span>${esc(item.notes.filter(Boolean).join(' · '))}</span></button>`).join('');
+    $('#pcAutomatic').hidden = !matches.length;
+    $('#pcAutoSummary').textContent = t('Automatisch zugeordnet ({n})', { n: matches.length });
+    $('#pcAutoMatches').innerHTML = matches.map(m => {
+      const size = m.size && m.unit ? ` · ${new Intl.NumberFormat(LANG).format(m.size)} ${t(m.unit)}` : '';
+      return `<button class="btn" type="button" data-need="${esc(m.key)}"><span><b>${esc(m.ingredient)}</b><br>${esc(m.name)}${esc(size)}</span><span>${m.count}×</span></button>`;
+    }).join('');
     $('#pcAssignments').hidden = !data.mappings.length;
     $('#pcMapped').innerHTML = data.mappings.map(m =>
       `<button class="btn" type="button" data-unmap="${esc(m.key)}"><span>${esc(m.key)} → ${esc(m.name)}</span><span>${t('Entfernen')}</span></button>`).join('');
@@ -125,20 +132,26 @@ $('#pcDisconnect').addEventListener('click', async () => {
     if (await submit({ action: 'disconnect' })) resetProduct();
   }
 });
-$('#pcNeeded').addEventListener('click', event => {
+function chooseIngredient(event) {
   const button = event.target.closest('[data-need]');
   if (!button) return;
-  ingredient = status.needs.find(item => item.key === button.dataset.need);
+  const key = button.dataset.need;
+  const need = status.needs.find(item => item.key === key);
+  const automatic = status.automaticMatches?.find(item => item.key === key);
+  ingredient = need || (automatic && { key, name: automatic.ingredient });
+  if (!ingredient) return;
   $('#pcMatchName').textContent = ingredient.name;
   $('#pcSearch').hidden = false;
   $('#pcMapping').hidden = true;
   const query = $('#pcSearch').elements.query;
   query.value = ingredient.name;
   query.focus();
-});
+}
+$('#pcNeeded').addEventListener('click', chooseIngredient);
+$('#pcAutoMatches').addEventListener('click', chooseIngredient);
 $('#pcMapped').addEventListener('click', async event => {
   const button = event.target.closest('[data-unmap]');
-  if (button && await ask({ title: t('Picnic-Zuordnung entfernen?'), text: t('Die zugehörige Menge wird beim nächsten Abgleich aus dem Warenkorb entfernt.'), ok: t('Entfernen') }))
+  if (button && await ask({ title: t('Picnic-Zuordnung entfernen?'), text: t('Picnic sucht beim nächsten Abgleich automatisch ein passendes Produkt.'), ok: t('Entfernen') }))
     submit({ action: 'unmap', key: button.dataset.unmap });
 });
 
@@ -157,7 +170,8 @@ $('#pcSearch').addEventListener('submit', async event => {
 });
 function suggestSize() {
   const product = matches.find(item => item.id === $('#pcProduct').value);
-  const pkg = parseNote(product?.size?.replace(/\b(stuks?|pièces?|pcs?)\b/i, 'Stück')).terms;
+  const size = product?.size || product?.sizeHint;
+  const pkg = parseNote(size?.replace(/\b(stuks?|pièces?|pcs?)\b/i, 'Stück')).terms;
   const term = pkg[0];
   const unit = term?.unit || 'Stück';
   const unitFits = pkg.length === 1 && Number.isInteger(term.amount) && term.amount > 0 && ['g', 'ml', 'Stück'].includes(unit);

@@ -138,7 +138,7 @@
 
     <div class="card form" id="picnicSettings">
       <h2>Picnic</h2>
-      <p class="hint">Zutaten aus heutigen und zukünftigen Mahlzeiten mit dem Picnic-Warenkorb synchronisieren.</p>
+      <p class="hint">Rezeptzutaten aus Einkaufsliste und Essensplan mit dem Picnic-Warenkorb synchronisieren.</p>
       <p id="pcStatus" class="hint" role="status"></p>
       <form class="form" id="pcLogin">
         <label>Land<select name="country"><option value="DE">Deutschland</option><option value="NL">Nederland</option><option value="FR">France</option></select></label>
@@ -159,7 +159,8 @@
           <button class="btn" type="button" id="pcSync">Jetzt synchronisieren</button>
           <button class="btn" type="button" id="pcDisconnect">Verbindung trennen</button>
         </div>
-        <div id="pcReview" hidden><h3>Zutaten zuordnen</h3><div id="pcNeeded" class="form"></div></div>
+        <div id="pcReview" hidden><h3>Zutaten prüfen</h3><div id="pcNeeded" class="form"></div></div>
+        <details id="pcAutomatic" open hidden><summary id="pcAutoSummary">Automatisch zugeordnet</summary><div id="pcAutoMatches" class="form"></div></details>
         <form class="form" id="pcSearch" hidden>
           <b id="pcMatchName"></b>
           <label>Picnic-Produkte suchen<input type="search" name="query" minlength="2" maxlength="120" required></label>
