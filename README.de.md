@@ -132,6 +132,10 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+## Mehrere Rezepte importieren
+
+Unter **Rezepte** bis zu 20 Links zu Rezeptseiten, Reels oder Shorts einfügen, einen pro Zeile, und **Import starten** wählen. ReelMeal arbeitet die Warteschlange nacheinander ab. Fertige Rezepte einzeln prüfen und speichern. Fehlgeschlagene Einträge lassen sich erneut versuchen. Beim Neuladen bleiben die Einträge im selben Browser-Tab erhalten.
+
 ## Als App installieren (PWA)
 
 Über HTTPS (z. B. `https://shop.example.com`) lässt sich die Liste als App installieren:
@@ -147,7 +151,7 @@ Der Bereich **Rezepte** zeigt:
   Neubau des Containers und wird der App nie zurückgegeben. `MEALIE_URL`/`MEALIE_TOKEN` in der `.env` sind nur die Vorgabe.
 
 Ein Rezept lässt sich direkt per Link öffnen: `/?recipe=saved/<id>` bzw. `/?recipe=mealie/<slug>` (die IDs liefert `GET /api/recipes`),
-z. B. für ein Küchen-Display, das Rezepte per Sprachbefehl zeigt. `&cook=1` öffnet die Kochansicht (Zubereitung oben und aufgeklappt),
+z. B. für ein Küchen-Display, das Rezepte per Sprachbefehl zeigt. `&cook=1` öffnet die Vollbild-Kochansicht,
 `&servings=4` stellt die Portionen ein.
 
 In der Zubereitung lassen sich Schritte abhaken (das Gerät merkt sie sich 12 Stunden), und unter jedem Schritt stehen die darin

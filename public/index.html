@@ -64,15 +64,21 @@
   <section class="view" id="view-recipes" hidden>
     <div class="card import" id="impCard">
       <h2>Neues Rezept</h2>
-      <p class="hint">Link zu einer Rezeptseite, einem Instagram-Reel oder YouTube-Short – oder ein Foto vom Rezept.</p>
-      <form class="line" id="impForm">
-        <input type="url" id="impUrl" placeholder="Link einfügen" inputmode="url" autocomplete="off">
-        <button class="btn primary" id="impGo" type="submit">Laden</button>
+      <form id="impForm" class="form">
+        <label for="impUrl">Rezeptlinks</label>
+        <textarea id="impUrl" rows="2" placeholder="Rezeptseiten, Reels oder Shorts einfügen" aria-describedby="impHint" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+        <p id="impHint" class="hint">Bis zu 20 Links auf einmal, jeweils in einer eigenen Zeile.</p>
+        <button class="btn primary" id="impGo" type="submit">Import starten</button>
       </form>
       <button class="btn ghost" id="impShot" type="button"><i data-icon="image"></i>Foto oder Screenshot wählen</button>
       <input type="file" id="impFile" accept="image/*" hidden>
       <p class="msg" id="impMsg" aria-live="polite"></p>
     </div>
+    <section class="card" id="impQueue" aria-labelledby="impQueueTitle" hidden>
+      <h3 id="impQueueTitle">Import-Warteschlange</h3>
+      <p class="hint" id="impQueueSummary" role="status"></p>
+      <ul id="impQueueList"></ul>
+    </section>
     <label class="search"><i data-icon="search"></i><input type="search" id="recSearch" placeholder="Rezepte durchsuchen" autocomplete="off"></label>
     <div id="recList"></div>
   </section>
@@ -128,6 +134,49 @@
       <p class="hint" id="mlHint"></p>
       <p class="msg" id="mlMsg"></p>
       <button class="btn primary" id="mlSave" type="button">Prüfen und speichern</button>
+    </div>
+
+    <div class="card form" id="picnicSettings">
+      <h2>Picnic</h2>
+      <p class="hint">Rezeptzutaten aus Einkaufsliste und Essensplan mit dem Picnic-Warenkorb synchronisieren.</p>
+      <p id="pcStatus" class="hint" role="status"></p>
+      <form class="form" id="pcLogin">
+        <label>Land<select name="country"><option value="DE">Deutschland</option><option value="NL">Nederland</option><option value="FR">France</option></select></label>
+        <label>E-Mail<input type="email" name="email" autocomplete="username" maxlength="250" required></label>
+        <label>Passwort<input type="password" name="password" autocomplete="current-password" maxlength="500" required></label>
+        <label>Bestätigungscode per<select name="channel"><option value="SMS">SMS</option><option value="EMAIL">E-Mail</option></select></label>
+        <button class="btn primary" type="submit">Mit Picnic verbinden</button>
+      </form>
+      <form class="form" id="pcVerify" hidden>
+        <label>Bestätigungscode<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,8}" required></label>
+        <button class="linkbtn" type="button" id="pcResend">Code erneut senden</button>
+        <div class="line two"><button class="btn" type="button" id="pcCancel">Abbrechen</button><button class="btn primary" type="submit">Bestätigen</button></div>
+      </form>
+      <button class="btn primary" id="pcRetrySave" type="button" hidden>Verbindung erneut speichern</button>
+      <div class="form" id="pcConnected" hidden>
+        <label class="check-row"><input type="checkbox" id="pcEnabled"><span>Automatisch synchronisieren</span></label>
+        <div class="line two">
+          <button class="btn" type="button" id="pcSync">Jetzt synchronisieren</button>
+          <button class="btn" type="button" id="pcDisconnect">Verbindung trennen</button>
+        </div>
+        <div id="pcReview" hidden><h3>Zutaten prüfen</h3><div id="pcNeeded" class="form"></div></div>
+        <details id="pcAutomatic" open hidden><summary id="pcAutoSummary">Automatisch zugeordnet</summary><div id="pcAutoMatches" class="form"></div></details>
+        <form class="form" id="pcSearch" hidden>
+          <b id="pcMatchName"></b>
+          <label>Picnic-Produkte suchen<input type="search" name="query" minlength="2" maxlength="120" required></label>
+          <button class="btn" type="submit">Suchen</button>
+        </form>
+        <form class="form" id="pcMapping" hidden>
+          <label>Produkt<select id="pcProduct" name="id" required></select></label>
+          <div class="line two">
+            <label id="pcSizeLabel">Menge pro Packung<input name="size" id="pcSize" type="number" step="1" min="1" max="100000" required></label>
+            <label>Einheit<select name="unit" id="pcUnit"><option value="g">g</option><option value="ml">ml</option><option value="Stück">Stück</option><option value="fixed">Packungen pro Mahlzeit</option></select></label>
+          </div>
+          <button class="btn primary" type="submit">Zuordnung speichern</button>
+        </form>
+        <details id="pcAssignments" hidden><summary>Gespeicherte Zuordnungen</summary><div id="pcMapped" class="form"></div></details>
+      </div>
+      <p id="pcError" class="msg err" role="alert" hidden></p>
     </div>
 
     <div class="card form">
@@ -254,9 +303,10 @@
 </dialog>
 
 <!-- Rezept (Import, gemerkt, Mealie, Zutaten aus dem Plan) -->
-<dialog id="recipeDlg" class="tall">
+<dialog id="recipeDlg" class="tall" aria-labelledby="rTitle">
   <div class="dlg-head">
     <h3 tabindex="-1" autofocus id="rTitle">Rezept</h3>
+    <button class="btn" id="rCook" hidden><i data-icon="book"></i>Vollbild kochen</button>
     <button class="icon-btn" id="rDelete" aria-label="Rezept löschen" hidden><i data-icon="trash"></i></button>
     <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
   </div>
@@ -264,6 +314,12 @@
     <img class="r-hero" id="rImg" alt="" hidden>
     <p class="r-meta" id="rMeta"></p>
     <div class="r-intro" id="rIntro"></div>
+    <details class="fold" id="rCalories" hidden>
+      <summary><span id="rCalValue"></span> <span id="rCalConfidence"></span></summary>
+      <p class="r-cal-source" id="rCalSource"></p>
+      <p><q id="rCalQuote"></q></p>
+      <p id="rCalScaled" hidden></p>
+    </details>
     <div class="stepper-row r-serv" id="rServRow" hidden>
       <span><i data-icon="users"></i><span id="rServLabel">Portionen</span> <small id="rServBase"></small></span>
       <div class="stepper"><button type="button" class="icon-btn" data-rstep="-1" aria-label="weniger">−</button><b id="rServ">2</b><button type="button" class="icon-btn" data-rstep="1" aria-label="mehr">+</button></div>
@@ -276,11 +332,54 @@
     <label class="check-row" id="rSaveRow"><input type="checkbox" id="rSave"><span id="rSaveLabel">In meinen Rezepten speichern</span></label>
     <p class="msg" id="rMsg"></p>
   </div>
+  <div class="cook-workspace" id="cookWorkspace" hidden>
+    <aside class="cook-sidebar">
+      <img id="cookImage" alt="" hidden>
+      <details id="cookIngredients" open>
+        <summary>Zutaten <span id="cookServings"></span></summary>
+        <ul id="cookItems"></ul>
+      </details>
+    </aside>
+    <section class="cook-panel" aria-labelledby="cookStepTitle">
+      <div class="cook-progress"><span id="cookProgress"></span><span id="cookCompleted" aria-live="polite"></span></div>
+      <progress id="cookBar" aria-labelledby="cookProgress"></progress>
+      <h4 id="cookStepTitle" tabindex="-1"></h4>
+      <figure id="cookFrame" hidden>
+        <img id="cookFrameImage" alt="Bild zum Kochschritt">
+        <figcaption id="cookFrameCaption"></figcaption>
+      </figure>
+    </section>
+  </div>
+  <div class="cook-controls" id="cookControls" hidden>
+    <button class="btn" id="cookBack">Zurück</button>
+    <button class="btn" id="cookDone" aria-pressed="false">Erledigt</button>
+    <button class="btn primary" id="cookNext">Weiter</button>
+  </div>
   <div class="dlg-actions">
     <button class="btn" id="rSaveOnly" hidden><i data-icon="bookmark"></i>Speichern</button>
+    <button class="btn" id="rPdf" hidden>PDF exportieren</button>
     <button class="btn" id="rPlan"><i data-icon="calendar"></i>Planen</button>
     <button class="btn primary" id="rAdd">Auf die Liste</button>
   </div>
+</dialog>
+
+<dialog id="pdfDlg" aria-labelledby="pdfTitle">
+  <div class="dlg-head">
+    <h3 id="pdfTitle">Rezept als PDF</h3>
+    <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
+  </div>
+  <div class="dlg-body">
+    <p class="pdf-paper"><b>A4</b> <span>Eine Seite · Hochformat</span></p>
+    <label class="check-row" id="pdfPhotoRow"><input type="checkbox" id="pdfPhoto" checked><span>Rezeptfoto einfügen</span></label>
+    <div class="pdf-files">
+      <label for="pdfFiles">Screenshots oder Fotos</label>
+      <input type="file" id="pdfFiles" accept="image/png,image/jpeg,image/webp,image/gif" multiple aria-describedby="pdfFileHint pdfSelection">
+      <p class="hint" id="pdfFileHint">Optional, bis zu 4 Bilder mit je 5 MB.</p>
+      <p class="hint" id="pdfSelection" aria-live="polite"></p>
+    </div>
+    <p id="pdfError" class="msg err" role="alert" hidden></p>
+  </div>
+  <div class="dlg-actions"><button class="btn primary" id="pdfPrint">PDF herunterladen</button></div>
 </dialog>
 
 <!-- Tag für ein Rezept wählen -->

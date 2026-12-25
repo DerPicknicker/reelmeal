@@ -1,6 +1,7 @@
 // Einstellungen („Mehr“): Gerät + Push, Standard-Portionen, KI-Anbindung, Märkte & Laufweg, Verbindung.
 import { GROUPS, orderedGroups, learnedOrder } from '../shared/groups.js';
 import { $, $$, esc, rid, icon, app, state, device, commit, onEnter, toast, api, getJSON, updateDot, store, ask } from './core.js';
+import './picnic.js';
 import { invalidateKnown } from './recipes.js';
 import { t, tg, LANG_PREF, fmtNum } from './i18n.js';
 

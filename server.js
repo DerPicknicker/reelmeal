@@ -14,6 +14,9 @@ import jpeg from 'jpeg-js';
 import { GROUPS, OLD_GROUPS, PANTRY_RE, classify, keywordGroup, nameKey } from './public/shared/groups.js';
 import { mergeNotes, scaleNote, addLabel } from './public/shared/qty.js';
 import { normalize, applyOp, clean, canSee, canSeeSub } from './public/shared/ops.js';
+import { createPicnic } from './picnic/service.js';
+import { CALORIE_PROPERTY, CALORIE_PROMPT, recipeCalories, structuredCalories, validateCalories } from './recipe-calories.js';
+import { renderRecipePDF } from './recipe-pdf.js';
 import { parseSpoken, guessTab } from './public/shared/speech.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -366,7 +369,7 @@ function findRecipeJsonLd(html) {
   };
   while ((m = re.exec(html))) { try { walk(JSON.parse(m[1])); } catch {} }
   const r = out.find(x => Array.isArray(x.recipeIngredient) && x.recipeIngredient.length);
-  return r ? { title: clean(r.name, 200), servings: parseServings(r.recipeYield), ingredients: r.recipeIngredient.map(s => clean(s, 200)).filter(Boolean), steps: parseSteps(r.recipeInstructions), image: ldImage(r.image) } : null;
+  return r ? { title: clean(r.name, 200), servings: parseServings(r.recipeYield), ingredients: r.recipeIngredient.map(s => clean(s, 200)).filter(Boolean), steps: parseSteps(r.recipeInstructions), image: ldImage(r.image), calories: structuredCalories(r.nutrition, r.recipeYield) } : null;
 }
 
 // recipeInstructions: Text, Liste aus Texten, HowToStep oder HowToSection mit itemListElement
@@ -430,17 +433,43 @@ function tidy(result, trustModel) {
   return { title: clean(result?.title, 200), servings: servings > 0 && servings < 100 ? servings : null, items: [...merged.values()] };
 }
 
+const RECIPE_ITEM_SCHEMA = {
+  ...ITEM_SCHEMA,
+  properties: { ...ITEM_SCHEMA.properties, calories: CALORIE_PROPERTY },
+  required: [...ITEM_SCHEMA.required, 'calories']
+};
+const CALORIE_ONLY_SCHEMA = {
+  type: 'object', properties: { calories: CALORIE_PROPERTY },
+  required: ['calories'], additionalProperties: false
+};
+
 async function importFromUrl(url) {
   const html = await fetchPage(url);
   const ld = findRecipeJsonLd(html);
-  // Strukturierte Rezeptdaten direkt auswerten; nur Claude ist dabei besser als die Regeln
-  if (ld && !cloudAI()) return { ...tidy({ title: ld.title, servings: ld.servings, items: ld.ingredients.map(splitIngredient) }, false), steps: ld.steps, ...await photo(pageImage(html, ld, url)) };
+  const pageText = htmlToText(html).slice(0, cloudAI() ? 60000 : 15000);
+  const sources = [['text', pageText], ...((ld?.steps || []).map(step => ['text', step]))];
+  const structured = ld?.calories || null;
+  const evidence = structured ? `\nVeröffentlichte Nährwertangabe: ${structured.quote}` : '';
+  const fallback = recipeCalories(null, sources, structured);
+  // Strukturierte Rezeptdaten direkt auswerten; nur Cloud-KI nutzt die alternative Zutatenverarbeitung.
+  if (ld && !cloudAI()) {
+    let calories = fallback;
+    if (fallback && aiConfig()) {
+      const out = await askAI([{ type: 'text', text: `Rezept: ${ld.title}${evidence}\n\n${pageText}` }],
+        CALORIE_ONLY_SCHEMA, CALORIE_PROMPT).catch(() => null);
+      calories = recipeCalories(out?.calories, sources, structured);
+    }
+    return { ...tidy({ title: ld.title, servings: ld.servings, items: ld.ingredients.map(splitIngredient) }, false),
+      steps: ld.steps, ...(calories ? { calories } : {}), ...await photo(pageImage(html, ld, url)) };
+  }
   if (!aiConfig()) throw new Error('Kein Rezept auf der Seite gefunden (für andere Seiten wird eine KI-Anbindung benötigt).');
-  const img = photo(pageImage(html, ld, url)); // läuft parallel zur KI
+  const img = photo(pageImage(html, ld, url));
   const source = ld
-    ? `Rezept "${ld.title}" – Zutaten:\n${ld.ingredients.join('\n')}`
-    : `Text einer Rezeptseite (${url}):\n\n${htmlToText(html).slice(0, cloudAI() ? 60000 : 15000)}`;
-  return { ...tidy(await askAI([{ type: 'text', text: source }]), cloudAI()), servings: ld?.servings || null, steps: ld?.steps || [], ...await img };
+    ? `Rezept "${ld.title}" – Zutaten:\n${ld.ingredients.join('\n')}${evidence}\n\nSeitentext:\n${pageText}`
+    : `Text einer Rezeptseite (${url}):\n\n${pageText}`;
+  const out = await askAI([{ type: 'text', text: source }], RECIPE_ITEM_SCHEMA, SYSTEM + CALORIE_PROMPT);
+  const calories = recipeCalories(out.calories, sources, structured);
+  return { ...tidy(out, cloudAI()), servings: ld?.servings || null, steps: ld?.steps || [], ...(calories ? { calories } : {}), ...await img };
 }
 
 // ---------- Rezeptfotos ----------
@@ -570,7 +599,7 @@ async function backfillPhotos() {
 }
 // Bilder, die kein gemerktes Rezept mehr braucht (Import ohne Speichern, gelöscht), nach 2 Tagen entfernen
 async function cleanImages() {
-  const used = new Set(recipes.flatMap(r => [r.image, r.thumb]).filter(Boolean).map(p => path.basename(p)));
+  const used = new Set(recipes.flatMap(r => [r.image, r.thumb, ...(r.frames || []).map(frame => frame.image)]).filter(Boolean).map(p => path.basename(p)));
   const cutoff = Date.now() - 2 * 864e5;
   for (const f of await fs.readdir(IMG_DIR).catch(() => [])) {
     if (used.has(f)) continue;
@@ -599,10 +628,12 @@ async function importFromImage(dataUrl) {
   if (!aiConfig()) throw new Error('Für den Screenshot-Import wird eine KI-Anbindung benötigt (Mehr → KI-Anbindung).');
   const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/s.exec(dataUrl || '');
   if (!m) throw new Error('Bild konnte nicht gelesen werden (PNG, JPEG, WebP oder GIF).');
-  return tidy(await askAI([
+  const out = await askAI([
     { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } },
     { type: 'text', text: 'Lies das Rezept auf diesem Screenshot und erstelle daraus die Einkaufsliste.' }
-  ]), cloudAI());
+  ], RECIPE_ITEM_SCHEMA, SYSTEM + CALORIE_PROMPT);
+  const calories = recipeCalories(out.calories, [], null, true);
+  return { ...tidy(out, cloudAI()), ...(calories ? { calories } : {}) };
 }
 
 // ---------- Rezept aus Kurzvideo (YouTube Shorts, Instagram Reels, TikTok) ----------
@@ -641,9 +672,10 @@ const VIDEO_SCHEMA = {
     servings: { type: 'integer', description: 'Portionen laut Video, 0 wenn nicht genannt' },
     // Schritte zuerst: wer die Zubereitung schon aufgeschrieben hat, vergisst bei den Zutaten weniger
     steps: { type: 'array', items: { type: 'string' }, description: 'Zubereitung in kurzen Schritten auf Deutsch' },
-    items: ITEM_SCHEMA.properties.items
+    items: ITEM_SCHEMA.properties.items,
+    calories: CALORIE_PROPERTY
   },
-  required: ['title', 'servings', 'steps', 'items'],
+  required: ['title', 'servings', 'steps', 'items', 'calories'],
   additionalProperties: false
 };
 const VIDEO_SYSTEM = `Du bekommst Titel, Beschreibung und die automatische Mitschrift eines kurzen Kochvideos (oft Deutsch, evtl. andere Sprache).
@@ -663,17 +695,107 @@ function ingredientsFromText(text) {
     .map(splitIngredient);
 }
 
-// Läuft als Hintergrund-Job (kann Minuten dauern – länger als Proxy-Timeouts); die App fragt den Stand ab.
-let videoQueue = Promise.resolve(); // immer nur ein Video gleichzeitig (Bandbreite, GPU)
-const videoJobs = new Map();
-function startVideoJob(url) {
-  for (const [id, j] of videoJobs) if (Date.now() - j.t > 3600_000) videoJobs.delete(id);
-  const id = newId(), job = { t: Date.now(), stage: 'Wartet auf anderes Video …', done: false };
-  videoJobs.set(id, job);
-  const run = videoQueue.then(() => loadVideo(url, stage => { job.stage = stage; }));
-  videoQueue = run.catch(() => {});
-  run.then(result => Object.assign(job, { done: true, result }),
-    e => { console.error('Video-Import:', e.message); Object.assign(job, { done: true, error: e.message || 'Fehler', status: e.status || 500 }); });
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+const FRAME_SCHEMA = {
+  type: 'object',
+  properties: { matches: { type: 'array', items: {
+    type: 'object',
+    properties: { step: { type: 'integer' }, frame: { type: 'integer' } },
+    required: ['step', 'frame'], additionalProperties: false
+  } } },
+  required: ['matches'], additionalProperties: false
+};
+const FRAME_SYSTEM = 'You match cooking video stills to recipe steps. Pick at most four distinct images. Match observable preparation actions or results. Skip titles, faces, ads, duplicate views and steps without a clear match. Use the supplied step and image numbers.';
+
+function frameCommand(args, timeout = 12000) {
+  return new Promise((resolve, reject) => execFile(FFMPEG, args, { timeout, maxBuffer: 128_000 }, error =>
+    error ? reject(error) : resolve()));
+}
+
+async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
+  const duration = Number(info.duration);
+  if (!cfg || cfg.provider === 'deepseek' || process.env.VIDEO_STEP_IMAGES === 'off' || !steps.length ||
+      !Number.isFinite(duration) || duration < 2 || duration > VIDEO_MAX_S) return [];
+  await frameCommand(['-version'], 3000);
+  progress('Bilder für die Kochschritte werden ausgewählt …');
+  let visual = file;
+  if (!info.vcodec || info.vcodec === 'none') {
+    const args = ['--no-playlist', '--playlist-items', '1', '--no-warnings', '--no-cache-dir',
+      '--js-runtimes', 'node', '-f', 'bv[height<=720]/bv', '--max-filesize', '45M',
+      '-o', path.join(dir, 'visual.%(ext)s'), '--print', 'after_move:filepath'];
+    if (await exists(COOKIES_FILE)) args.push('--cookies', COOKIES_FILE);
+    visual = (await ytdlp([...args, '--', url], 60000)).trim().split('\n').pop();
+    if (!visual) return [];
+  }
+  const candidates = [];
+  for (let index = 0; index < 8; index++) {
+    const time = Math.round(duration * (index + 0.5) / 8 * 10) / 10;
+    const dest = path.join(dir, `still-${index}.jpg`);
+    try {
+      await frameCommand(['-nostdin', '-v', 'error', '-ss', String(time), '-i', visual,
+        '-map', '0:v:0', '-frames:v', '1', '-vf', "scale=w='min(iw,480)':h='min(ih,480)':force_original_aspect_ratio=decrease",
+        '-threads', '1', '-q:v', '4', dest]);
+      const bytes = await fs.readFile(dest);
+      if (sniffImage(bytes) === 'jpg' && !candidates.some(other => other.bytes.equals(bytes))) candidates.push({ time, bytes });
+    } catch { /* A missing timestamp does not invalidate the other candidates. */ }
+  }
+  if (!candidates.length) return [];
+  const prompt = `Recipe steps (numbered):\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}\n\nThe ${candidates.length} attached frames are numbered from 1, in attachment order: ${candidates.map(c => c.time + 's').join(', ')}.`;
+  const content = [{ type: 'text', text: prompt }, ...candidates.map(({ bytes }) => ({
+    type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytes.toString('base64') }
+  }))];
+  const result = await askAI(content, FRAME_SCHEMA, FRAME_SYSTEM, cfg);
+  const frames = [], used = new Set();
+  for (const match of Array.isArray(result.matches) ? result.matches : []) {
+    const { frame, step } = match || {};
+    const candidate = candidates[frame - 1];
+    if (!Number.isInteger(step) || step < 1 || step > steps.length ||
+        !Number.isInteger(frame) || !candidate || used.has(frame) || frames.some(item => item.step === step - 1)) continue;
+    const stored = await storeImage(candidate.bytes);
+    if (!stored?.image) continue;
+    frames.push({ step: step - 1, time: candidate.time, image: stored.image });
+    used.add(frame);
+    if (frames.length === 4) break;
+  }
+  return frames;
+}
+
+// A single background worker shares the existing video import capacity across batches.
+let importQueue = Promise.resolve();
+const importJobs = new Map();
+let queuedImports = 0;
+const MAX_PENDING_IMPORTS = 100;
+function normalizeImportURL(value) {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+function startImportJob(url) {
+  if (queuedImports >= MAX_PENDING_IMPORTS)
+    throw Object.assign(new Error('Die Import-Warteschlange ist voll. Versuche es später erneut.'), { status: 429 });
+  const id = newId(), isVideo = isVideoUrl(url);
+  const job = { t: Date.now(), stage: 'Wartet auf einen anderen Import …', done: false };
+  importJobs.set(id, job);
+  queuedImports++;
+  importQueue = importQueue.then(async () => {
+    try {
+      if (isVideo) job.result = await loadVideo(url, stage => { job.stage = stage; });
+      else {
+        job.stage = 'Rezept wird gelesen …';
+        job.result = await importFromUrl(url);
+      }
+    } catch (error) {
+      console.error('Rezeptimport:', error.message);
+      job.error = error.message || 'Fehler';
+      job.status = error.status >= 400 && error.status < 600 ? error.status : 500;
+    } finally {
+      job.done = true;
+      queuedImports--;
+      setTimeout(() => importJobs.delete(id), 3600_000).unref();
+    }
+  });
   return id;
 }
 async function loadVideo(url, progress = () => {}) {
@@ -708,12 +830,14 @@ async function loadVideo(url, progress = () => {}) {
       `Whisper ${stt.device} ${stt.ms} ms, ${stt.text.length} Zeichen`);
     const video = { title, uploader, duration: info.duration || null, transcript: stt.text, device: stt.device, why: stt.why, ms: Date.now() - t0 };
 
-    let r;
-    if (aiConfig()) {
+    let r, modelCalories;
+    const cfg = aiConfig();
+    if (cfg) {
       progress(`KI liest das Rezept (${aiLabel()}) …`);
       const source = `Videotitel: ${title}\nKanal: ${uploader}\n\nBeschreibung:\n${description || '(keine)'}\n\n` +
         `Gesprochener Text (automatische Mitschrift):\n${stt.text || '(kein gesprochener Text)'}`;
-      const out = await askAI([{ type: 'text', text: source }], VIDEO_SCHEMA, VIDEO_SYSTEM);
+      const out = await askAI([{ type: 'text', text: source }], VIDEO_SCHEMA, VIDEO_SYSTEM + CALORIE_PROMPT, cfg);
+      modelCalories = out.calories;
       r = { ...tidy({ ...out, servings: out.servings || null }, cloudAI()), steps: (Array.isArray(out.steps) ? out.steps : []).map(x => clean(x, 500)).filter(Boolean).slice(0, 40) };
     } else {
       const items = ingredientsFromText(description);
@@ -721,7 +845,12 @@ async function loadVideo(url, progress = () => {}) {
       r = { ...tidy({ title, items }, false), steps: [] };
     }
     if (!r.title) r.title = title;
-    return { ...r, ...await img, source: url, video: { ...video, ms: Date.now() - t0 } };
+    const frames = await videoFrames({ url, file, info, dir, steps: r.steps, cfg, progress }).catch(e => {
+      if (e.code !== 'ENOENT') console.error('Video step images:', e.message);
+      return [];
+    });
+    const calories = recipeCalories(modelCalories, [['caption', description], ['transcript', stt.text]]);
+    return { ...r, ...await img, ...(frames.length ? { frames } : {}), ...(calories ? { calories } : {}), source: url, video: { ...video, ms: Date.now() - t0 } };
   } finally {
     fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -892,10 +1021,20 @@ async function storeRecipe(body) {
   const servings = Number(body.servings) > 0 ? Math.round(Number(body.servings)) : null;
   const steps = Array.isArray(body.steps) ? body.steps.map(x => clean(x, 500)).filter(Boolean).slice(0, 40) : null;
   const pic = await recipePhoto(body.image);
+  const calories = Object.hasOwn(body, 'calories') ? { calories: validateCalories(body.calories) } : {};
   const existing = recipes.find(x => x.title.toLowerCase() === r.title.toLowerCase());
+  const frames = [];
+  if (steps?.length && Array.isArray(body.frames)) for (const f of body.frames.slice(0, 4)) {
+    if (!Number.isInteger(f?.step) || f.step < 0 || f.step >= steps.length ||
+        !Number.isFinite(f.time) || f.time < 0 || f.time > VIDEO_MAX_S ||
+        !/^\/img\/[a-f0-9]{16}\.jpg$/.test(f.image || '') || frames.some(item => item.step === f.step)) continue;
+    if (await exists(path.join(IMG_DIR, path.basename(f.image)))) frames.push({ step: f.step, time: f.time, image: f.image });
+  }
+  const frameData = Array.isArray(body.frames) || (steps?.length && JSON.stringify(steps) !== JSON.stringify(existing?.steps))
+    ? { frames } : {};
   let id = existing?.id;
-  if (existing) Object.assign(existing, { items: r.items, source, servings: servings || existing.servings || null, ...(steps?.length ? { steps } : {}), ...(pic || {}) });
-  else recipes.push({ id: id = newId(), title: r.title, source, servings, items: r.items, ...(steps?.length ? { steps } : {}), ...(pic || {}), added: Date.now() });
+  if (existing) Object.assign(existing, { items: r.items, source, servings: servings || existing.servings || null, ...(steps?.length ? { steps } : {}), ...frameData, ...calories, ...(pic || {}) });
+  else recipes.push({ id: id = newId(), title: r.title, source, servings, items: r.items, ...(steps?.length ? { steps } : {}), ...frameData, ...calories, ...(pic || {}), added: Date.now() });
   recipes.sort((a, b) => a.title.localeCompare(b.title, 'de'));
   return saveRecipes().then(() => id);
 }
@@ -941,7 +1080,9 @@ async function mealieRecipe(slug) {
   }).filter(Boolean);
   const servings = Number(r.recipeServings) || Number(r.recipeYieldQuantity) || parseServings(r.recipeYield);
   const steps = (r.recipeInstructions || []).map(x => clean(x.text || x.summary, 500)).filter(Boolean).slice(0, 40);
-  return { ...tidy({ title: r.name, servings, items }, false), steps, source: `mealie:${slug}`, image: mealiePhoto(r, 'min') };
+  const calories = recipeCalories(null, [['text', r.description]]);
+  return { ...tidy({ title: r.name, servings, items }, false), steps, ...(calories ? { calories } : {}),
+    source: `mealie:${slug}`, image: mealiePhoto(r, 'min') };
 }
 // Mealie-Bilder laufen über ReelMeal (Mealie ist oft nur per http im Heimnetz erreichbar)
 const mealiePhoto = (r, size) => r.image && /^[0-9a-f-]{36}$/.test(r.id || '') ? `/img/mealie/${r.id}/${size}?v=${encodeURIComponent(r.image)}` : null;
@@ -1049,6 +1190,13 @@ async function loadRecipe(ref) {
   if (!r) throw new Error('Rezept wurde gelöscht.');
   return r;
 }
+
+const picnic = createPicnic({
+  dataDir: DATA_DIR,
+  plan: () => state.plan,
+  list: () => state.items,
+  loadRecipe: ref => ref.kind === 'saved' ? Promise.resolve(recipes.find(r => r.id === ref.id)) : loadRecipe(ref)
+});
 
 // Zutaten aller gewählten Tage: auf Portionen umrechnen, über Rezepte hinweg addieren
 async function planIngredients(dates) {
@@ -1198,7 +1346,11 @@ const EN_MSG = [
   [/^Kein Rezept auf der Seite gefunden.*$/, 'No recipe found on the page (other pages need an AI provider).'],
   [/^Für den Screenshot-Import wird eine KI-Anbindung benötigt.*$/, 'Screenshot import needs an AI provider (More → AI provider).'],
   [/^Bild konnte nicht gelesen werden.*$/, 'Could not read the image (PNG, JPEG, WebP or GIF).'],
-  [/^Wartet auf anderes Video …$/, 'Waiting for another video …'], [/^Video wird geladen …$/, 'Loading video …'],
+  [/^Wartet auf einen anderen Import …$/, 'Waiting for another import …'],
+  [/^Rezept wird gelesen …$/, 'Reading the recipe …'],
+  [/^Die Import-Warteschlange ist voll\. Versuche es später erneut\.$/, 'The import queue is full. Try again later.'],
+  [/^Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben\.$/, 'Enter up to 20 valid HTTP or HTTPS links.'], [/^Video wird geladen …$/, 'Loading video …'],
+  [/^Bilder für die Kochschritte werden ausgewählt …$/, 'Selecting images for the cooking steps …'],
   [/^Ton wird verschriftet …$/, 'Transcribing audio …'], [/^KI liest das Rezept \((.*)\) …$/, 'AI is reading the recipe ($1) …'],
   [/^Für Videos wird die Spracherkennung \(Whisper\) benötigt\.$/, 'Videos need speech recognition (Whisper).'],
   [/^Das Video ist zu lang \(max\. (\d+) min\) oder konnte nicht geladen werden\.$/, 'The video is too long (max. $1 min) or could not be loaded.'],
@@ -1288,6 +1440,19 @@ const server = http.createServer(async (req, res) => {
       return res.end(buf);
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, { ...viewFor(viewerOf(req)), groups: GROUPS, ai: !!aiConfig(), mealie: !!mealieUrl(), stt: !!(WHISPER_URL || WHISPER_GPU_URL) });
+    if (url.pathname === '/api/picnic') {
+      if (req.method === 'GET') return json(res, 200, picnic.status());
+      if (req.method === 'POST') {
+        if (req.headers['sec-fetch-site'] === 'cross-site' || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''))
+          return json(res, 403, { error: 'invalid' });
+        const body = await readBody(req, 5000);
+        try { return json(res, 200, await picnic.action(body || {})); }
+        catch (error) {
+          const known = ['unavailable', 'remote', 'invalid', 'auth', 'invalidCode', 'disabled', 'disconnectFirst', 'packageConflict'];
+          return json(res, 400, { error: known.includes(error.code) ? error.code : 'storage' });
+        }
+      }
+    }
     if (req.method === 'POST' && url.pathname === '/api/plan/ingredients') {
       const { dates } = await readBody(req, 10_000);
       return json(res, 200, await planIngredients(Array.isArray(dates) ? dates.slice(0, 31) : []));
@@ -1310,7 +1475,11 @@ const server = http.createServer(async (req, res) => {
       const before = snapshot();
       const changed = applyOp(state, op, ctx(viewerOf(req)));
       if (changed || op.opId) { state.version++; await saveState(); broadcast(); }
-      if (changed) recordChange(before, validDevice(op.device));
+      if (changed) {
+        recordChange(before, validDevice(op.device));
+        if (['planSet', 'planDel', 'add', 'edit', 'delete', 'toggle', 'setChecked', 'uncheckAll', 'removeChecked', 'restore'].includes(op.type))
+          picnic.schedule();
+      }
       return json(res, 200, { version: state.version });
     }
     if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: push.vapid.publicKey });
@@ -1349,11 +1518,21 @@ const server = http.createServer(async (req, res) => {
       return r ? json(res, 200, r) : json(res, 404, { error: trMsg('Rezept nicht gefunden.', req) });
     }
     if (m && m[1] === 'saved' && req.method === 'DELETE') {
-      recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes();
+      recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes(); picnic.schedule();
       return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/recipe-pdf') {
+      const body = await readBody(req, 8_000_000);
+      const document = await renderRecipePDF(body, wantsEn(req) ? 'en' : 'de');
+      res.writeHead(200, {
+        'content-type': 'application/pdf', 'content-length': document.length,
+        'content-disposition': 'attachment; filename="recipe.pdf"', 'cache-control': 'no-store'
+      });
+      return res.end(document);
     }
     if (req.method === 'POST' && url.pathname === '/api/recipes') {
       const id = await storeRecipe(await readBody(req, 200_000));
+      picnic.schedule();
       return json(res, 200, { ok: true, id });
     }
     if (url.pathname === '/api/mealie' && req.method === 'GET') return json(res, 200, mealieStatus());
@@ -1369,7 +1548,7 @@ const server = http.createServer(async (req, res) => {
       const eff = { url: next.url || process.env.MEALIE_URL || '', token: next.token || process.env.MEALIE_TOKEN || '' };
       let total = null;
       if (eff.url) { const r = await mealie('/api/recipes?page=1&perPage=1', eff); total = r.total ?? r.items?.length ?? 0; }
-      mealieCfg = next; await saveMealie();
+      mealieCfg = next; await saveMealie(); picnic.schedule();
       return json(res, 200, { ...mealieStatus(), total });
     }
     if (url.pathname === '/api/ai' && req.method === 'GET') return json(res, 200, aiStatus());
@@ -1407,15 +1586,24 @@ const server = http.createServer(async (req, res) => {
     }
     m = /^\/api\/import\/job\/([\da-f]{12})$/.exec(url.pathname);
     if (m && req.method === 'GET') {
-      const job = videoJobs.get(m[1]);
+      const job = importJobs.get(m[1]);
       if (!job) return json(res, 404, { error: trMsg('Import nicht mehr vorhanden – bitte neu starten.', req) });
       if (!job.done) return json(res, 200, { done: false, stage: trMsg(job.stage, req), s: Math.round((Date.now() - job.t) / 1000) });
-      videoJobs.delete(m[1]);
       return job.error ? json(res, job.status, { error: trMsg(job.error, req) }) : json(res, 200, { done: true, result: job.result });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/import/queue') {
+      const body = await readBody(req, 500_000);
+      const urls = Array.isArray(body?.urls) ? body.urls.map(normalizeImportURL) : [];
+      if (!urls.length || urls.length > 20 || urls.some(url => !url))
+        return json(res, 400, { error: trMsg('Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben.', req) });
+      const unique = [...new Set(urls)];
+      if (queuedImports + unique.length > MAX_PENDING_IMPORTS)
+        return json(res, 429, { error: trMsg('Die Import-Warteschlange ist voll. Versuche es später erneut.', req) });
+      return json(res, 202, { jobs: unique.map(url => ({ url, id: startImportJob(url) })) });
     }
     if (req.method === 'POST' && url.pathname === '/api/import') {
       const body = await readBody(req, 15_000_000);
-      if (body.url && isVideoUrl(String(body.url))) return json(res, 202, { job: startVideoJob(String(body.url)) });
+      if (body.url && isVideoUrl(String(body.url))) return json(res, 202, { job: startImportJob(String(body.url)) });
       const result = body.url ? await importFromUrl(String(body.url)) : await importFromImage(body.image);
       return json(res, 200, result);
     }
@@ -1433,6 +1621,7 @@ await loadDeviceKeys();
 await loadAI();
 await loadMealie();
 await loadRecipes();
+await picnic.start();
 await loadPush();
 updateYtdlp(); setInterval(updateYtdlp, 24 * 3600 * 1000).unref();
 backup('start').catch(e => console.error('Sicherung fehlgeschlagen:', e.message));
