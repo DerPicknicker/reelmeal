@@ -254,9 +254,10 @@
 </dialog>
 
 <!-- Rezept (Import, gemerkt, Mealie, Zutaten aus dem Plan) -->
-<dialog id="recipeDlg" class="tall">
+<dialog id="recipeDlg" class="tall" aria-labelledby="rTitle">
   <div class="dlg-head">
     <h3 tabindex="-1" autofocus id="rTitle">Rezept</h3>
+    <button class="btn" id="rCook" hidden><i data-icon="book"></i>Vollbild kochen</button>
     <button class="icon-btn" id="rDelete" aria-label="Rezept löschen" hidden><i data-icon="trash"></i></button>
     <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
   </div>
@@ -275,6 +276,25 @@
     <details class="fold" id="rTransBox"><summary>Mitschrift des Videos</summary><p id="rTrans"></p></details>
     <label class="check-row" id="rSaveRow"><input type="checkbox" id="rSave"><span id="rSaveLabel">In meinen Rezepten speichern</span></label>
     <p class="msg" id="rMsg"></p>
+  </div>
+  <div class="cook-workspace" id="cookWorkspace" hidden>
+    <aside class="cook-sidebar">
+      <img id="cookImage" alt="" hidden>
+      <details id="cookIngredients" open>
+        <summary>Zutaten <span id="cookServings"></span></summary>
+        <ul id="cookItems"></ul>
+      </details>
+    </aside>
+    <section class="cook-panel" aria-labelledby="cookStepTitle">
+      <div class="cook-progress"><span id="cookProgress"></span><span id="cookCompleted" aria-live="polite"></span></div>
+      <progress id="cookBar" aria-labelledby="cookProgress"></progress>
+      <h4 id="cookStepTitle" tabindex="-1"></h4>
+    </section>
+  </div>
+  <div class="cook-controls" id="cookControls" hidden>
+    <button class="btn" id="cookBack">Zurück</button>
+    <button class="btn" id="cookDone" aria-pressed="false">Erledigt</button>
+    <button class="btn primary" id="cookNext">Weiter</button>
   </div>
   <div class="dlg-actions">
     <button class="btn" id="rSaveOnly" hidden><i data-icon="bookmark"></i>Speichern</button>

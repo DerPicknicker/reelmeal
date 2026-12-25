@@ -10,6 +10,9 @@ document.documentElement.lang = LANG;
 
 // Werte mit "||": Singular||Plural (gewählt über {n})
 const EN = {
+  'Zurück': 'Back', 'Weiter': 'Next',
+  'Vollbild kochen': 'Cook fullscreen', 'Vollbild verlassen': 'Exit fullscreen',
+  'Schritt {n} von {total}': 'Step {n} of {total}', '{n} von {total} erledigt': '{n} of {total} done',
   // Navigation, Kopf
   'Einkaufsliste': 'Shopping list', 'Einkauf': 'List', 'Essensplan': 'Meal plan', 'Rezepte': 'Recipes', 'Einstellungen': 'Settings',
   'Liste': 'List', 'Plan': 'Plan', 'Mehr': 'More', 'Bereiche': 'Sections', 'Verbindung': 'Connection', 'Liste teilen': 'Share list', 'Welche Listen sollen geteilt werden?': 'Which lists do you want to share?', 'Mengen und Notizen mitschicken': 'Include quantities and notes', 'Vorschau': 'Preview', 'Kopieren': 'Copy', 'Teilen': 'Share', 'Einkaufen': 'Go shopping',

@@ -147,7 +147,7 @@ Der Bereich **Rezepte** zeigt:
   Neubau des Containers und wird der App nie zurückgegeben. `MEALIE_URL`/`MEALIE_TOKEN` in der `.env` sind nur die Vorgabe.
 
 Ein Rezept lässt sich direkt per Link öffnen: `/?recipe=saved/<id>` bzw. `/?recipe=mealie/<slug>` (die IDs liefert `GET /api/recipes`),
-z. B. für ein Küchen-Display, das Rezepte per Sprachbefehl zeigt. `&cook=1` öffnet die Kochansicht (Zubereitung oben und aufgeklappt),
+z. B. für ein Küchen-Display, das Rezepte per Sprachbefehl zeigt. `&cook=1` öffnet die Vollbild-Kochansicht,
 `&servings=4` stellt die Portionen ein.
 
 In der Zubereitung lassen sich Schritte abhaken (das Gerät merkt sie sich 12 Stunden), und unter jedem Schritt stehen die darin

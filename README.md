@@ -148,6 +148,12 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+## Fullscreen cook mode
+
+Open any recipe with directions and select **Cook fullscreen**. Use **Back**, **Next**, or the arrow keys to navigate, and tap **Done** to tick off a step. Scaled ingredients are available alongside the steps. Saved recipes and Mealie recipes resume at the first unfinished step on this device.
+
+[Desktop screenshot](docs/screenshots/cook/desktop.png) · [Mobile screenshot](docs/screenshots/cook/mobile.png)
+
 ## Installing as an app (PWA)
 
 Served over HTTPS (e.g. `https://shop.example.com`), the list can be installed as an app:
@@ -165,7 +171,7 @@ The **Recipes** section shows two libraries:
   (mode 600), survive container rebuilds and are never sent back to the app. `MEALIE_URL` / `MEALIE_TOKEN` in `.env` are only defaults.
 
 A recipe can be opened directly by link: `/?recipe=saved/<id>` or `/?recipe=mealie/<slug>` (`GET /api/recipes` lists the IDs),
-for example from a kitchen display that shows recipes on a voice command. `&cook=1` opens the cooking view (method on top and expanded),
+for example from a kitchen display that shows recipes on a voice command. `&cook=1` opens fullscreen cook mode,
 `&servings=4` sets the servings.
 
 In the method you can tick off steps (the device remembers them for 12 hours), and each step lists the ingredients it mentions
