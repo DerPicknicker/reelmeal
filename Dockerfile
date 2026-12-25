@@ -17,7 +17,7 @@ RUN mkdir -p /opt/yt-dlp && node -e " \
 ENV YTDLP_PATH=/opt/yt-dlp/yt-dlp
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY server.js seed.json ./
+COPY server.js recipe-pdf.js seed.json ./
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node
