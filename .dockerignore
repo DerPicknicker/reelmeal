@@ -4,5 +4,4 @@
 !server.js
 !seed.json
 !public/
-
-.venv-picnic/
+!picnic/
