@@ -130,6 +130,46 @@
       <button class="btn primary" id="mlSave" type="button">Prüfen und speichern</button>
     </div>
 
+    <div class="card form" id="picnicSettings">
+      <h2>Picnic</h2>
+      <p class="hint">Zutaten aus heutigen und zukünftigen Mahlzeiten mit dem Picnic-Warenkorb synchronisieren.</p>
+      <p id="pcStatus" class="hint" role="status"></p>
+      <form class="form" id="pcLogin">
+        <label>Land<select name="country"><option value="DE">Deutschland</option><option value="NL">Nederland</option><option value="FR">France</option></select></label>
+        <label>E-Mail<input type="email" name="email" autocomplete="username" maxlength="250" required></label>
+        <label>Passwort<input type="password" name="password" autocomplete="current-password" maxlength="500" required></label>
+        <label>Bestätigungscode per<select name="channel"><option value="SMS">SMS</option><option value="EMAIL">E-Mail</option></select></label>
+        <button class="btn primary" type="submit">Mit Picnic verbinden</button>
+      </form>
+      <form class="form" id="pcVerify" hidden>
+        <label>Bestätigungscode<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,8}" required></label>
+        <div class="line two"><button class="btn" type="button" id="pcCancel">Abbrechen</button><button class="btn primary" type="submit">Bestätigen</button></div>
+      </form>
+      <div class="form" id="pcConnected" hidden>
+        <label class="check-row"><input type="checkbox" id="pcEnabled"><span>Automatisch synchronisieren</span></label>
+        <div class="line two">
+          <button class="btn" type="button" id="pcSync">Jetzt synchronisieren</button>
+          <button class="btn" type="button" id="pcDisconnect">Verbindung trennen</button>
+        </div>
+        <div id="pcReview" hidden><h3>Zutaten zuordnen</h3><div id="pcNeeded" class="form"></div></div>
+        <form class="form" id="pcSearch" hidden>
+          <b id="pcMatchName"></b>
+          <label>Picnic-Produkte suchen<input type="search" name="query" minlength="2" maxlength="120" required></label>
+          <button class="btn" type="submit">Suchen</button>
+        </form>
+        <form class="form" id="pcMapping" hidden>
+          <label>Produkt<select id="pcProduct" name="id" required></select></label>
+          <div class="line two">
+            <label id="pcSizeLabel">Menge pro Packung<input name="size" id="pcSize" type="number" step="1" min="1" max="100000" required></label>
+            <label>Einheit<select name="unit" id="pcUnit"><option value="g">g</option><option value="ml">ml</option><option value="Stück">Stück</option><option value="fixed">Packungen pro Mahlzeit</option></select></label>
+          </div>
+          <button class="btn primary" type="submit">Zuordnung speichern</button>
+        </form>
+        <details id="pcAssignments" hidden><summary>Gespeicherte Zuordnungen</summary><div id="pcMapped" class="form"></div></details>
+      </div>
+      <p id="pcError" class="msg err" role="alert" hidden></p>
+    </div>
+
     <div class="card form">
       <h2>Märkte &amp; Laufweg</h2>
       <div class="line"><select id="mkSel" aria-label="Markt wählen"></select><button class="btn" id="mkAdd" type="button"><i data-icon="plus"></i>Neu</button></div>

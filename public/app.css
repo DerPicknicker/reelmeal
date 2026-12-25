@@ -470,3 +470,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 #cookFrame { margin: 20px 0 0; }
 #cookFrame img { display: block; max-width: 100%; max-height: min(45dvh, 360px); border-radius: 12px; }
 #cookFrame figcaption { margin-top: 6px; color: var(--muted); font-size: .82rem; }
+#picnicSettings h3 { margin: 0 0 8px; font-size: 1rem; }
+#pcNeeded button, #pcMapped button { width: 100%; justify-content: space-between; text-align: start; white-space: normal; }
+#pcMapped { margin-top: 8px; }
+#pcMapping label { min-width: 0; }

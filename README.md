@@ -163,6 +163,21 @@ Open a recipe, adjust the servings, and choose **Export PDF**. The A4 layout inc
 
 [Sample recipe PDF with screenshots](output/pdf/recipe-export-example.pdf)
 
+## Picnic cart sync
+
+Open **More → Picnic** and connect a Picnic account for Germany, the Netherlands, or France. Choose how to receive the verification code if Picnic asks for one. The password is used for sign-in and the session token is stored server-side with restricted file permissions. The connection is shared by devices that use this ReelMeal server.
+
+Under **Match ingredients**, choose a Picnic product and enter its pack size in grams, milliliters or pieces. Use **Packs per meal** when the recipe uses an incompatible unit. Saved matches are reused. Then turn on **Sync automatically**. The server combines non-pantry ingredients from today’s and upcoming planned recipes, scales them to the plan’s portions, and rounds up to whole packs. Adding, editing, or removing a meal updates the quantities ReelMeal manages, alongside items you added yourself. Use **Sync now** to restore planned quantities after changes made directly in Picnic.
+
+For a local Node install, use Python 3.13 or later:
+
+```sh
+python3.13 -m venv .venv-picnic
+.venv-picnic/bin/pip install -r picnic/requirements.txt
+PICNIC_PYTHON="$PWD/.venv-picnic/bin/python" npm start
+```
+
+The branch’s Dockerfile includes Python and the pinned Picnic package. Build the image locally with `docker build -t reelmeal-picnic .` and use `REELMEAL_IMAGE=reelmeal-picnic docker compose up -d` to run it with Compose.
 
 ## Installing as an app (PWA)
 
