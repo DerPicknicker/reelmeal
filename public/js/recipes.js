@@ -150,7 +150,7 @@ export function showRecipe(r, from) {
     servings: base ? (from.servings || base) : null,
     mult: 1, // ohne Portionsangabe im Rezept: Faktor (×½ … ×10)
     sel: r.items.map(it => !it.pantry && !(it.onList ?? onListNow(it.name))),
-    done: restoreDone(from)
+    done: restoreDone(from, r.steps?.length || 0)
   };
   $('#rTitle').textContent = r.title || t('Rezept');
   const img = $('#rImg');
@@ -312,9 +312,10 @@ dlg.addEventListener('click', e => {
 // ---------- Zubereitung: Schritte abhaken, Zutaten mit Menge je Schritt ----------
 // Erledigte Schritte merkt sich das Gerät pro Rezept für 12 Stunden (übersteht ein Neuladen beim Kochen).
 const refOf = from => (from.kind === 'saved' || from.kind === 'mealie') && from.id ? `${from.kind}/${from.id}` : null;
-function restoreDone(from) {
+function restoreDone(from, stepCount) {
   const c = store.get('cook', null), ref = refOf(from);
-  return new Set(ref && c && c.ref === ref && Date.now() - c.at < 12 * 3600e3 ? c.done : []);
+  return new Set(ref && c && c.ref === ref && Date.now() - c.at < 12 * 3600e3 && Array.isArray(c.done)
+    ? c.done.filter(n => Number.isInteger(n) && n >= 0 && n < stepCount) : []);
 }
 function saveDone() {
   const ref = refOf(cur.from);
@@ -491,6 +492,9 @@ $('#dayList').addEventListener('click', e => {
 // Rezept aus der Bibliothek oder dem Plan öffnen ("saved/id" bzw. "mealie/slug")
 export async function openRecipeRef(ref, servings, opts = {}) {
   const [kind, id] = ref.split('/');
+  cur = null;
+  setCookMode(false);
+  $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Rezept wird geladen …');
   $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
@@ -505,6 +509,9 @@ export async function openRecipeRef(ref, servings, opts = {}) {
 
 // Zutaten mehrerer geplanter Tage (vom Server zusammengerechnet)
 export async function showPlanIngredients(dates) {
+  cur = null;
+  setCookMode(false);
+  $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Zutaten für den Plan');
   $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
