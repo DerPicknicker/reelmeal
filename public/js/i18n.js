@@ -46,6 +46,13 @@ const EN = {
   'Picnic-Verbindung trennen?': 'Disconnect Picnic?', 'Picnic-Zuordnung entfernen?': 'Remove this Picnic match?',
   'Die zugehörige Menge wird beim nächsten Abgleich aus dem Warenkorb entfernt.': 'The linked quantity will be removed from the cart at the next sync.',
   'Keine passenden Picnic-Produkte gefunden.': 'No matching Picnic products found.',
+  '{n} kcal pro Portion': '{n} kcal per serving', '{n} kcal für das ganze Rezept': '{n} kcal for the whole recipe',
+  '{n} kcal pro 100 g': '{n} kcal per 100 g', '{n} kcal (Bezugsmenge unbekannt)': '{n} kcal (basis unspecified)',
+  'Hoch': 'High', 'Mittel': 'Medium', 'Niedrig': 'Low', 'Quellensicherheit: {level}': 'Source confidence: {level}',
+  'Videobeschreibung': 'Video caption', 'Video-Mitschrift': 'Video transcript', 'Rezepttext': 'Recipe text',
+  'Nährwertangabe der Rezeptseite': 'Published nutrition data', 'Text im Screenshot': 'Screenshot text',
+  'KI-Bewertung': 'AI assessment', 'Quellenangabe': 'Source declaration',
+  'Umgerechnet auf {n} Portionen: {kcal} kcal': 'Scaled to {n} servings: {kcal} kcal',
   // Navigation, Kopf
   'Einkaufsliste': 'Shopping list', 'Einkauf': 'List', 'Essensplan': 'Meal plan', 'Rezepte': 'Recipes', 'Einstellungen': 'Settings',
   'Liste': 'List', 'Plan': 'Plan', 'Mehr': 'More', 'Bereiche': 'Sections', 'Verbindung': 'Connection', 'Liste teilen': 'Share list', 'Welche Listen sollen geteilt werden?': 'Which lists do you want to share?', 'Mengen und Notizen mitschicken': 'Include quantities and notes', 'Vorschau': 'Preview', 'Kopieren': 'Copy', 'Teilen': 'Share', 'Einkaufen': 'Go shopping',

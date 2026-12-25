@@ -178,6 +178,11 @@ PICNIC_PYTHON="$PWD/.venv-picnic/bin/python" npm start
 ```
 
 The branch’s Dockerfile includes Python and the pinned Picnic package. Build the image locally with `docker build -t reelmeal-picnic .` and use `REELMEAL_IMAGE=reelmeal-picnic docker compose up -d` to run it with Compose.
+## Recipe calories and source confidence
+
+Recipe details show calories when the import source supplies a figure. ReelMeal looks for calorie claims in video captions and transcripts, recipe pages, screenshot text, and Mealie recipe descriptions. Published recipe nutrition metadata is also supported. Open the calorie row to see the source excerpt and confidence rating.
+
+The confidence rating describes how clearly the source supports the displayed figure and its serving basis. When a model reads the recipe, it rates the claim and quotes the evidence. Text claims are checked against the source before they can be shown as model assessments. An unspecified basis, conflicting figures, or screenshot transcription limits confidence. Calories are carried over when you save the recipe. A declared whole-recipe figure can also be scaled when the original serving count is known.
 
 ## Installing as an app (PWA)
 

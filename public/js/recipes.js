@@ -170,6 +170,7 @@ export function showRecipe(r, from) {
   $('#rMeta').innerHTML = meta.join('');
   $('#rMeta').hidden = !meta.length;
   $('#rIntro').innerHTML = r.intro || '';
+  $('#rCalories').open = false;
   $('#rServRow').hidden = week;
   $('#rServLabel').textContent = t(base ? 'Portionen' : 'Menge');
   $('#rServBase').textContent = base ? t('(Rezept für {n})', { n: base }) : t('(Portionen im Rezept unbekannt)');
@@ -282,6 +283,34 @@ setupRecipePDF(() => ({
   steps: (cur.r.steps || []).map(step => stepHtml(step, factor()))
 }));
 const fmtMult = m => '×' + (Math.floor(m) || '') + (m % 1 ? '½' : ''); // ×½, ×1, ×1½ …
+const calorieScope = {
+  serving: '{n} kcal pro Portion', recipe: '{n} kcal für das ganze Rezept',
+  '100g': '{n} kcal pro 100 g', unknown: '{n} kcal (Bezugsmenge unbekannt)'
+};
+const calorieConfidence = { high: 'Hoch', medium: 'Mittel', low: 'Niedrig' };
+const calorieSource = {
+  caption: 'Videobeschreibung', transcript: 'Video-Mitschrift', text: 'Rezepttext',
+  structured: 'Nährwertangabe der Rezeptseite', screenshot: 'Text im Screenshot'
+};
+const caloriesFormat = n => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
+function renderCalories() {
+  const cal = cur.r.calories;
+  const scope = calorieScope[cal?.scope], source = calorieSource[cal?.source];
+  const confidence = calorieConfidence[cal?.confidence];
+  $('#rCalories').hidden = !(cal && scope && source && confidence && Number.isFinite(cal.kcal));
+  if ($('#rCalories').hidden) return;
+  $('#rCalValue').textContent = t(scope, { n: caloriesFormat(cal.kcal) });
+  $('#rCalConfidence').textContent = t('Quellensicherheit: {level}', { level: t(confidence) });
+  const assessment = t(cal.method === 'model' ? 'KI-Bewertung' : 'Quellenangabe');
+  $('#rCalSource').textContent = `${t(source)} · ${assessment}`;
+  $('#rCalQuote').textContent = cal.quote;
+  const scaled = $('#rCalScaled');
+  const scaleTotal = cal.scope === 'recipe' && cur.base && cur.servings !== cur.base;
+  scaled.hidden = !scaleTotal;
+  if (scaleTotal) scaled.textContent = t('Umgerechnet auf {n} Portionen: {kcal} kcal', {
+    n: cur.servings, kcal: caloriesFormat(cal.kcal * factor())
+  });
+}
 function renderIngredients() {
   const f = factor();
   $('#rServ').textContent = cur.base ? cur.servings || '' : fmtMult(cur.mult);
@@ -294,6 +323,7 @@ function renderIngredients() {
   }).join('');
   updateAdd();
   renderSteps();
+  renderCalories();
 }
 function updateAdd() {
   const n = cur.sel.filter(Boolean).length;
@@ -404,7 +434,7 @@ async function saveRecipe() {
   const { r, from } = cur;
   const pantry = (it, n) => cur.sel[n] ? false : (it.onList ?? onListNow(it.name)) ? !!it.pantry : true;
   const res = await api('/api/recipes', {
-    title: r.title, servings: cur.base, steps: r.steps, frames: r.frames, image: r.image || undefined,
+    title: r.title, servings: cur.base, steps: r.steps, frames: r.frames, calories: r.calories || null, image: r.image || undefined,
     source: from.source || (r.source && !/^mealie:/.test(r.source) ? r.source : ''),
     items: r.items.map((it, n) => ({ name: it.name, note: it.note, group: it.group, pantry: pantry(it, n) }))
   });
@@ -506,7 +536,7 @@ export async function openRecipeRef(ref, servings, opts = {}) {
   setCookMode(false);
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Rezept wird geladen …');
-  $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
+  $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
   $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Wird geladen …')}`);
@@ -523,7 +553,7 @@ export async function showPlanIngredients(dates) {
   setCookMode(false);
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Zutaten für den Plan');
-  $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
+  $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
   $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Zutaten werden zusammengestellt …')}`);
