@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
   && /opt/picnic/bin/pip install --no-cache-dir -r picnic/requirements.txt \
   && rm -rf /var/lib/apt/lists/*
 ENV PICNIC_PYTHON=/opt/picnic/bin/python
-COPY server.js recipe-calories.js recipe-pdf.js seed.json ./
+COPY server.js storage.js backup.js recipe-calories.js recipe-pdf.js seed.json ./
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node

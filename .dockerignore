@@ -7,3 +7,5 @@
 !picnic/
 !recipe-calories.js
 !recipe-pdf.js
+!storage.js
+!backup.js

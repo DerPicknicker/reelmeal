@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "backup": "node backup.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.13.0",
@@ -13,9 +14,12 @@
     "web-push": "3.6.7"
   },
   "license": "AGPL-3.0-or-later",
-  "description": "ReelMeal – self-hosted shared shopping list with meal planning and recipe import from links, Reels, Shorts and photos",
+  "description": "ReelMeal \u2013 self-hosted shared shopping list with meal planning and recipe import from links, Reels, Shorts and photos",
   "repository": {
     "type": "git",
     "url": "https://github.com/meni555/reelmeal.git"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

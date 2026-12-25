@@ -89,7 +89,7 @@ Die Abteilungen werden per Stichwortliste zugeordnet (`WORDS` in `public/shared/
 
 In der App unter **Mehr → KI-Anbindung**: Automatisch, Lokal (Ollama), Claude, OpenAI, DeepSeek oder Aus – mit API-Key
 und optional eigenem Modell (Standard: `claude-opus-5-5`, `gpt-5-mini`, `deepseek-flash`). „Testen“ prüft die Eingabe,
-bevor sie gespeichert wird. Die Keys liegen nur in `data/ai.json` (Rechte 600) und werden der App nie zurückgegeben –
+bevor sie gespeichert wird. Die Keys liegen nur in der lokalen SQLite-Datenbank (Rechte 600) und werden der App nie zurückgegeben –
 dort erscheinen nur die letzten 4 Zeichen. Wer die App erreicht, kann den Anbieter wechseln, aber keinen Key auslesen.
 
 Vorgaben per `.env` sind weiterhin möglich: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` sowie
@@ -132,6 +132,12 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+## SQLite und Datensicherung
+
+ReelMeal verwendet SQLite aus Node.js ab Version 22.13. Beim ersten Start werden vorhandene JSON-Daten in `DATA_DIR` in einer Transaktion nach `reelmeal.sqlite` übernommen. Rezeptfotos und Videostandbilder liegen in `images/`. Verwende ein dauerhaftes lokales Datenverzeichnis pro ReelMeal-Server. Ausstehende und unterbrochene Importe werden nach einem Neustart weiterverarbeitet.
+
+Mit `npm run backup -- export ./reelmeal-backup` lässt sich ein portables JSON-Backup mit Bildern und Einstellungen erstellen. `npm run backup -- import ./reelmeal-backup ./restored-data` stellt das Backup in einem neuen Datenverzeichnis wieder her. Gespeicherte Zugangsdaten zu externen Diensten können im Export enthalten sein.
+
 ## Mehrere Rezepte importieren
 
 Unter **Rezepte** bis zu 20 Links zu Rezeptseiten, Reels oder Shorts einfügen, einen pro Zeile, und **Import starten** wählen. ReelMeal arbeitet die Warteschlange nacheinander ab. Fertige Rezepte einzeln prüfen und speichern. Fehlgeschlagene Einträge lassen sich erneut versuchen. Beim Neuladen bleiben die Einträge im selben Browser-Tab erhalten.
@@ -145,9 +151,9 @@ Der Service Worker (`public/sw.js`) lädt immer zuerst vom Server und zeigt offl
 ## Rezepte & Mealie
 
 Der Bereich **Rezepte** zeigt:
-- **Meine Rezepte** – importierte Rezepte mit „In meinen Rezepten speichern“ (gespeichert in `data/recipes.json`, inkl. Zubereitung; abgewählte Zutaten gelten beim nächsten Mal als Vorrat).
+- **Meine Rezepte** – importierte Rezepte mit „In meinen Rezepten speichern“ (gespeichert in der lokalen SQLite-Datenbank, inkl. Zubereitung; abgewählte Zutaten gelten beim nächsten Mal als Vorrat).
 - **Mealie** – alle Rezepte aus deiner Mealie-Instanz. Adresse und API-Token in der App unter **Mehr → Mealie** eintragen
-  (Token in Mealie unter *Profil → API-Tokens* erzeugen). Beides liegt in `data/mealie.json` (Rechte 600), übersteht jeden
+  (Token in Mealie unter *Profil → API-Tokens* erzeugen). Beides liegt in der lokalen SQLite-Datenbank (Rechte 600), übersteht jeden
   Neubau des Containers und wird der App nie zurückgegeben. `MEALIE_URL`/`MEALIE_TOKEN` in der `.env` sind nur die Vorgabe.
 
 Ein Rezept lässt sich direkt per Link öffnen: `/?recipe=saved/<id>` bzw. `/?recipe=mealie/<slug>` (die IDs liefert `GET /api/recipes`),
@@ -161,7 +167,7 @@ genannten Zutaten mit der Menge für die gewählten Portionen. Hat ein Rezept ke
 
 Der Server legt Sicherungen der Liste in `data/backups/` ab: stündlich (nur wenn sich etwas geändert hat), bei jedem Start
 und direkt vor dem Löschen abgehakter Einträge. Sie bleiben 7 Tage (`BACKUP_KEEP_DAYS`). Rezepte werden stündlich mitgesichert.
-Wiederherstellen: Container stoppen, gewünschte `list-….json` über `data/list.json` kopieren.
+Zum Wiederherstellen eines vollständigen Backups `npm run backup -- import ./reelmeal-backup ./restored-data` ausführen und `DATA_DIR` auf das neue Verzeichnis setzen. Für eine stündliche Sicherung aus `data/backups/` die gewünschte `list-….json` (und optional `recipes-….json`) als `list.json` (und `recipes.json`) in ein neues Verzeichnis kopieren und per `npm run backup -- import` übernehmen oder ReelMeal damit starten.
 
 „Erledigte löschen“ und „Einkauf abschließen“ fragen vorher nach und lassen sich danach noch einige Sekunden rückgängig machen.
 
@@ -171,7 +177,7 @@ Mit dem Schalter **Benachrichtigungen** unter **Mehr → Dieses Gerät** (auf de
 Änderungen anderer Geräte (hinzugefügt, abgehakt, wieder offen, entfernt) werden gesammelt: Jede Änderung startet
 einen 30-Sekunden-Timer neu (`PUSH_DELAY_SECONDS`), erst wenn er abläuft, geht eine einzige Nachricht raus.
 Wer selbst geändert hat, bekommt keine Nachricht; was sich innerhalb des Fensters aufhebt (hinzugefügt und wieder gelöscht), wird nicht gemeldet.
-Die VAPID-Schlüssel und Anmeldungen liegen in `data/push.json`.
+Die VAPID-Schlüssel und Anmeldungen liegen in der lokalen SQLite-Datenbank.
 
 ## Spracheingabe
 

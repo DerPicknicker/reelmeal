@@ -15,6 +15,7 @@ import { GROUPS, OLD_GROUPS, PANTRY_RE, classify, keywordGroup, nameKey } from '
 import { mergeNotes, scaleNote, addLabel } from './public/shared/qty.js';
 import { normalize, applyOp, clean, canSee, canSeeSub } from './public/shared/ops.js';
 import { createPicnic } from './picnic/service.js';
+import { openStorage } from './storage.js';
 import { CALORIE_PROPERTY, CALORIE_PROMPT, recipeCalories, structuredCalories, validateCalories } from './recipe-calories.js';
 import { renderRecipePDF } from './recipe-pdf.js';
 import { parseSpoken, guessTab } from './public/shared/speech.js';
@@ -22,18 +23,16 @@ import { parseSpoken, guessTab } from './public/shared/speech.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'list.json');
+const storage = openStorage(DATA_DIR);
 const OLLAMA_URL = (process.env.OLLAMA_URL || '').replace(/\/+$/, '');
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3.5:4b';
 const WHISPER_URL = (process.env.WHISPER_URL || '').replace(/\/+$/, '');          // CPU
 const WHISPER_GPU_URL = (process.env.WHISPER_GPU_URL || '').replace(/\/+$/, '');  // GPU (optional)
-const RECIPES_FILE = path.join(DATA_DIR, 'recipes.json');
-const PUSH_FILE = path.join(DATA_DIR, 'push.json');
 const PUSH_DELAY = Number(process.env.PUSH_DELAY_SECONDS || 30) * 1000;
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:reelmeal@example.com';
 
 // ---------- KI-Anbieter ----------
-// Wahl und API-Keys in data/ai.json (in der App unter „Mehr“ änderbar); Umgebungsvariablen sind die Vorgabe.
+// Wahl und API-Keys in der Datenbank (in der App unter „Mehr“ änderbar); Umgebungsvariablen sind die Vorgabe.
 // Keys verlassen den Server nie – die App sieht nur, ob einer gesetzt ist, und die letzten 4 Zeichen.
 const PROVIDERS = {
   ollama: { label: 'Ollama', model: OLLAMA_MODEL },
@@ -42,31 +41,14 @@ const PROVIDERS = {
   deepseek: { label: 'DeepSeek', model: process.env.DEEPSEEK_MODEL || 'deepseek-flash', envKey: 'DEEPSEEK_API_KEY', url: 'https://api.deepseek.com' }
 };
 const CLOUD = ['claude', 'openai', 'deepseek'];
-const AI_FILE = path.join(DATA_DIR, 'ai.json');
-let aiCfg = { provider: 'auto', keys: {}, models: {} };
-async function loadAI() {
-  try { const c = JSON.parse(await fs.readFile(AI_FILE, 'utf8')); aiCfg = { provider: c.provider || 'auto', keys: c.keys || {}, models: c.models || {} }; } catch {}
-}
-// Mealie-Zugang: in der App gesetzt (data/mealie.json, Rechte 600) – übersteht jeden Neubau des Containers;
-// Umgebungsvariablen MEALIE_URL/MEALIE_TOKEN sind nur die Vorgabe.
-const MEALIE_FILE = path.join(DATA_DIR, 'mealie.json');
-let mealieCfg = { url: '', token: '' };
-async function loadMealie() {
-  try { const c = JSON.parse(await fs.readFile(MEALIE_FILE, 'utf8')); mealieCfg = { url: c.url || '', token: c.token || '' }; } catch {}
-}
-async function saveMealie() {
-  const tmp = MEALIE_FILE + '.tmp';
-  await fs.writeFile(tmp, JSON.stringify(mealieCfg, null, 2), { mode: 0o600 });
-  await fs.rename(tmp, MEALIE_FILE);
-}
+const storedAI = storage.getDocument('ai', {});
+let aiCfg = { provider: storedAI.provider || 'auto', keys: storedAI.keys || {}, models: storedAI.models || {} };
+// In der App konfigurierte Mealie-Zugangsdaten haben Vorrang vor den Umgebungsvariablen.
+const storedMealie = storage.getDocument('mealie', {});
+let mealieCfg = { url: storedMealie.url || '', token: storedMealie.token || '' };
 const mealieUrl = () => (mealieCfg.url || process.env.MEALIE_URL || '').replace(/\/+$/, '');
 const mealieToken = () => mealieCfg.token || process.env.MEALIE_TOKEN || '';
 
-async function saveAI() {
-  const tmp = AI_FILE + '.tmp';
-  await fs.writeFile(tmp, JSON.stringify(aiCfg, null, 2), { mode: 0o600 });
-  await fs.rename(tmp, AI_FILE);
-}
 const envKeyOf = p => (PROVIDERS[p].envKey && process.env[PROVIDERS[p].envKey]) || '';
 const keyOf = p => aiCfg.keys[p] || envKeyOf(p);
 // DeepSeek hat deepseek-chat/-reasoner am 2026-07-24 abgeschaltet; gespeicherte alte Namen auf das Nachfolgemodell lenken
@@ -97,34 +79,20 @@ function migrateGroup(tab, group, name) {
 }
 
 async function loadState() {
-  let fresh = false;
-  try {
-    state = JSON.parse(await fs.readFile(DATA_FILE, 'utf8'));
-  } catch {
+  const stored = storage.getState();
+  if (stored) state = normalize(stored);
+  else {
     const seed = JSON.parse(await fs.readFile(path.join(__dirname, 'seed.json'), 'utf8'));
-    state = { version: 1, items: seed.map(([tab, group, name, note]) => ({ id: newId(), tab, group, name, note: note || '', checked: false })) };
-    fresh = true;
+    state = normalize({ version: 1, items: seed.map(([tab, group, name, note]) => ({ id: newId(), tab, group, name, note: note || '', checked: false })) });
   }
-  normalize(state);
-  let migrated = fresh;
+  let migrated = !stored;
   for (const it of state.items) {
     const g = migrateGroup(it.tab, it.group, it.name);
     if (g !== it.group) { it.group = g; migrated = true; }
     const k = nameKey(it.name);
     if (!state.history[k]) { state.history[k] = { name: it.name, tab: it.tab, group: it.group, count: 1, last: Date.now() }; migrated = true; }
   }
-  if (migrated) { state.version++; await saveState(); }
-}
-
-let saving = Promise.resolve();
-function saveState() {
-  saving = saving.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tmp = DATA_FILE + '.tmp';
-    await fs.writeFile(tmp, JSON.stringify(state, null, 1));
-    await fs.rename(tmp, DATA_FILE);
-  }).catch(e => console.error('Speichern fehlgeschlagen:', e));
-  return saving;
+  if (migrated) { state.version++; storage.saveState(state); }
 }
 
 // ---------- Sicherungen ----------
@@ -135,12 +103,15 @@ const BACKUP_DAYS = Number(process.env.BACKUP_KEEP_DAYS || 7);
 let backedUpVersion = -1;
 async function backup(reason = '') {
   if (!reason && state.version === backedUpVersion) return;
-  await saving;
-  await fs.mkdir(BACKUP_DIR, { recursive: true });
+  const currentState = storage.getState();
+  const currentRecipes = !reason || reason === 'start' ? storage.getRecipes() : null;
+  await fs.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
-  await fs.writeFile(path.join(BACKUP_DIR, `list-${stamp}${reason ? '-' + reason : ''}.json`), JSON.stringify(state));
-  if (!reason || reason === 'start') await fs.copyFile(RECIPES_FILE, path.join(BACKUP_DIR, `recipes-${stamp}.json`)).catch(() => {});
-  backedUpVersion = state.version;
+  await fs.writeFile(path.join(BACKUP_DIR, `list-${stamp}${reason ? '-' + reason : ''}.json`),
+    JSON.stringify(currentState), { mode: 0o600 });
+  if (currentRecipes) await fs.writeFile(path.join(BACKUP_DIR, `recipes-${stamp}.json`),
+    JSON.stringify(currentRecipes), { mode: 0o600 });
+  backedUpVersion = currentState.version;
   const cutoff = Date.now() - BACKUP_DAYS * 864e5;
   for (const f of await fs.readdir(BACKUP_DIR)) {
     const st = await fs.stat(path.join(BACKUP_DIR, f)).catch(() => null);
@@ -151,26 +122,19 @@ async function backup(reason = '') {
 // ---------- Geräte ----------
 // Ohne Anmeldung: Jedes Gerät hat eine ID und einen geheimen Schlüssel. Beim ersten Kontakt wird der Schlüssel
 // (als Hash) an die ID gebunden; private Unterlisten bekommt nur, wer den passenden Schlüssel mitschickt.
-const DEVICES_FILE = path.join(DATA_DIR, 'devices.json');
-let deviceKeys = {};
-async function loadDeviceKeys() { try { deviceKeys = JSON.parse(await fs.readFile(DEVICES_FILE, 'utf8')); } catch {} }
-let savingKeys = Promise.resolve();
-function saveDeviceKeys() {
-  savingKeys = savingKeys.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DEVICES_FILE + '.tmp', JSON.stringify(deviceKeys), { mode: 0o600 });
-    await fs.rename(DEVICES_FILE + '.tmp', DEVICES_FILE);
-  }).catch(e => console.error('Geräte speichern fehlgeschlagen:', e));
-}
 function viewerOf(req) {
   const c = /(?:^|;\s*)rmdev=([\w-]{8,64})\.([\w-]{24,128})(?:;|$)/.exec(req.headers.cookie || ''); // Live-Kanal
   const id = String(req.headers['x-device'] || c?.[1] || '');
   const key = String(req.headers['x-device-key'] || c?.[2] || '');
   if (!/^[\w-]{8,64}$/.test(id) || !/^[\w-]{24,128}$/.test(key)) return null;
   const h = crypto.createHash('sha256').update(key).digest();
-  const known = deviceKeys[id];
-  if (!known) { deviceKeys[id] = h.toString('hex'); saveDeviceKeys(); return id; }
-  return crypto.timingSafeEqual(Buffer.from(known, 'hex'), h) ? id : null;
+  let stored = storage.deviceKey(id);
+  if (!stored) {
+    storage.registerDevice(id, h.toString('hex'));
+    stored = storage.deviceKey(id);
+  }
+  const known = Buffer.from(stored, 'hex');
+  return known.length === h.length && crypto.timingSafeEqual(known, h) ? id : null;
 }
 // Was ein Gerät sehen darf: alles außer fremden privaten Unterlisten
 function viewFor(viewer) {
@@ -592,14 +556,19 @@ async function backfillPhotos() {
   for (const r of recipes) {
     if (r.image !== undefined || !/^https?:\/\//i.test(r.source || '')) continue;
     if (n++) await new Promise(ok => setTimeout(ok, 15000)); // Instagram sperrt bei schnellen anonymen Abrufen
-    try { Object.assign(r, (await photoForSource(r.source)) || { image: null }); done++; }
-    catch (e) { console.error('Foto nachladen:', r.title, '–', (e.stderr || e.message || '').trim().split('\n').pop()); }
+    try {
+      const photo = (await photoForSource(r.source)) || { image: null };
+      const current = recipes.find(candidate => candidate.id === r.id);
+      if (current?.source !== r.source || current.image !== undefined) continue;
+      saveRecipes(recipes.map(candidate => candidate === current ? { ...candidate, ...photo } : candidate));
+      done++;
+    } catch (e) { console.error('Foto nachladen:', r.title, '–', (e.stderr || e.message || '').trim().split('\n').pop()); }
   }
-  if (done) { await saveRecipes(); console.log(`Rezeptfotos nachgeladen: ${done} von ${n}`); }
+  if (done) console.log(`Rezeptfotos nachgeladen: ${done} von ${n}`);
 }
 // Bilder, die kein gemerktes Rezept mehr braucht (Import ohne Speichern, gelöscht), nach 2 Tagen entfernen
 async function cleanImages() {
-  const used = new Set(recipes.flatMap(r => [r.image, r.thumb, ...(r.frames || []).map(frame => frame.image)]).filter(Boolean).map(p => path.basename(p)));
+  const used = new Set([...recipes, ...storage.importResults()].filter(Boolean).flatMap(r => [r.image, r.thumb, ...(r.frames || []).map(frame => frame.image)]).filter(Boolean).map(p => path.basename(p)));
   const cutoff = Date.now() - 2 * 864e5;
   for (const f of await fs.readdir(IMG_DIR).catch(() => [])) {
     if (used.has(f)) continue;
@@ -760,11 +729,11 @@ async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
   return frames;
 }
 
-// A single background worker shares the existing video import capacity across batches.
-let importQueue = Promise.resolve();
-const importJobs = new Map();
-let queuedImports = 0;
+// A single background worker handles every persisted link import in enqueue order.
+const IMPORT_WAITING = 'Wartet auf einen anderen Import …';
 const MAX_PENDING_IMPORTS = 100;
+let importWorker, importRetry;
+
 function normalizeImportURL(value) {
   if (typeof value !== 'string' || value.length > 4096) return null;
   try {
@@ -772,31 +741,46 @@ function normalizeImportURL(value) {
     return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : null;
   } catch { return null; }
 }
-function startImportJob(url) {
-  if (queuedImports >= MAX_PENDING_IMPORTS)
+
+function enqueueImports(urls) {
+  const jobs = urls.map(url => ({ id: newId(), url }));
+  if (!storage.enqueue(jobs, IMPORT_WAITING, MAX_PENDING_IMPORTS))
     throw Object.assign(new Error('Die Import-Warteschlange ist voll. Versuche es später erneut.'), { status: 429 });
-  const id = newId(), isVideo = isVideoUrl(url);
-  const job = { t: Date.now(), stage: 'Wartet auf einen anderen Import …', done: false };
-  importJobs.set(id, job);
-  queuedImports++;
-  importQueue = importQueue.then(async () => {
+  startImportWorker();
+  return jobs;
+}
+
+function startImportWorker() {
+  if (importWorker || importRetry) return;
+  importWorker = runImportQueue().catch(error => {
+    console.error('Import-Warteschlange:', error.message);
+    importRetry = setTimeout(() => {
+      importRetry = null;
+      startImportWorker();
+    }, 5000);
+    importRetry.unref();
+  }).finally(() => { importWorker = null; });
+}
+
+async function runImportQueue() {
+  storage.recoverJobs(IMPORT_WAITING);
+  let job;
+  while ((job = storage.nextJob())) {
+    let outcome;
     try {
-      if (isVideo) job.result = await loadVideo(url, stage => { job.stage = stage; });
-      else {
-        job.stage = 'Rezept wird gelesen …';
-        job.result = await importFromUrl(url);
+      if (isVideoUrl(job.url)) {
+        const result = await loadVideo(job.url, stage => storage.updateJobStage(job.id, stage));
+        outcome = { result };
+      } else {
+        storage.updateJobStage(job.id, 'Rezept wird gelesen …');
+        outcome = { result: await importFromUrl(job.url) };
       }
     } catch (error) {
       console.error('Rezeptimport:', error.message);
-      job.error = error.message || 'Fehler';
-      job.status = error.status >= 400 && error.status < 600 ? error.status : 500;
-    } finally {
-      job.done = true;
-      queuedImports--;
-      setTimeout(() => importJobs.delete(id), 3600_000).unref();
+      outcome = { error: error.message || 'Fehler', status: error.status >= 400 && error.status < 600 ? error.status : 500 };
     }
-  });
-  return id;
+    storage.finishJob(job.id, outcome);
+  }
 }
 async function loadVideo(url, progress = () => {}) {
   progress('Video wird geladen …');
@@ -996,23 +980,19 @@ async function voiceItems(text) {
 
 // ---------- Bekannte Rezepte (lokal gespeichert + Mealie) ----------
 let recipes = [];
-async function loadRecipes() {
-  try { recipes = JSON.parse(await fs.readFile(RECIPES_FILE, 'utf8')); } catch { recipes = []; }
+function loadRecipes() {
+  const saved = storage.getRecipes();
   let changed = false;
-  for (const r of recipes) for (const it of r.items) {
+  for (const r of saved) for (const it of r.items) {
     const g = migrateGroup('lebensmittel', it.group, it.name);
     if (g !== it.group) { it.group = g; changed = true; }
   }
-  if (changed) await saveRecipes();
+  if (changed) saveRecipes(saved);
+  else recipes = saved;
 }
-let savingRecipes = Promise.resolve();
-function saveRecipes() {
-  savingRecipes = savingRecipes.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(RECIPES_FILE + '.tmp', JSON.stringify(recipes, null, 1));
-    await fs.rename(RECIPES_FILE + '.tmp', RECIPES_FILE);
-  }).catch(e => console.error('Rezepte speichern fehlgeschlagen:', e));
-  return savingRecipes;
+function saveRecipes(next) {
+  storage.saveRecipes(next);
+  recipes = next;
 }
 async function storeRecipe(body) {
   const r = tidy(body, true);
@@ -1022,7 +1002,6 @@ async function storeRecipe(body) {
   const steps = Array.isArray(body.steps) ? body.steps.map(x => clean(x, 500)).filter(Boolean).slice(0, 40) : null;
   const pic = await recipePhoto(body.image);
   const calories = Object.hasOwn(body, 'calories') ? { calories: validateCalories(body.calories) } : {};
-  const existing = recipes.find(x => x.title.toLowerCase() === r.title.toLowerCase());
   const frames = [];
   if (steps?.length && Array.isArray(body.frames)) for (const f of body.frames.slice(0, 4)) {
     if (!Number.isInteger(f?.step) || f.step < 0 || f.step >= steps.length ||
@@ -1030,13 +1009,20 @@ async function storeRecipe(body) {
         !/^\/img\/[a-f0-9]{16}\.jpg$/.test(f.image || '') || frames.some(item => item.step === f.step)) continue;
     if (await exists(path.join(IMG_DIR, path.basename(f.image)))) frames.push({ step: f.step, time: f.time, image: f.image });
   }
+  const next = [...recipes];
+  const index = next.findIndex(x => x.title.toLowerCase() === r.title.toLowerCase());
+  const existing = next[index];
   const frameData = Array.isArray(body.frames) || (steps?.length && JSON.stringify(steps) !== JSON.stringify(existing?.steps))
     ? { frames } : {};
-  let id = existing?.id;
-  if (existing) Object.assign(existing, { items: r.items, source, servings: servings || existing.servings || null, ...(steps?.length ? { steps } : {}), ...frameData, ...calories, ...(pic || {}) });
-  else recipes.push({ id: id = newId(), title: r.title, source, servings, items: r.items, ...(steps?.length ? { steps } : {}), ...frameData, ...calories, ...(pic || {}), added: Date.now() });
-  recipes.sort((a, b) => a.title.localeCompare(b.title, 'de'));
-  return saveRecipes().then(() => id);
+  const id = existing?.id || newId();
+  const merged = {
+    ...(existing || { id, title: r.title, added: Date.now() }), items: r.items, source,
+    servings: servings || existing?.servings || null, ...(steps?.length ? { steps } : {}), ...frameData, ...calories, ...(pic || {})
+  };
+  if (existing) next[index] = merged; else next.push(merged);
+  next.sort((a, b) => a.title.localeCompare(b.title, 'de'));
+  saveRecipes(next);
+  return id;
 }
 
 async function mealie(pathAndQuery, cfg = { url: mealieUrl(), token: mealieToken() }) {
@@ -1098,19 +1084,14 @@ async function mealieImage(id, size) {
 // ---------- Push-Benachrichtigungen ----------
 // Änderungen werden gesammelt; erst wenn PUSH_DELAY lang nichts mehr passiert, geht EINE Nachricht raus.
 let push = { vapid: null, subs: [] };
-async function loadPush() {
-  try { push = JSON.parse(await fs.readFile(PUSH_FILE, 'utf8')); } catch {}
-  if (!push.vapid) { push.vapid = webpush.generateVAPIDKeys(); await savePush(); }
+function loadPush() {
+  push = storage.getDocument('push', push);
+  if (!push.vapid) savePush({ ...push, vapid: webpush.generateVAPIDKeys() });
   webpush.setVapidDetails(VAPID_SUBJECT, push.vapid.publicKey, push.vapid.privateKey);
 }
-let savingPush = Promise.resolve();
-function savePush() {
-  savingPush = savingPush.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(PUSH_FILE + '.tmp', JSON.stringify(push));
-    await fs.rename(PUSH_FILE + '.tmp', PUSH_FILE);
-  }).catch(e => console.error('Push-Daten speichern fehlgeschlagen:', e));
-  return savingPush;
+function savePush(next) {
+  storage.setDocument('push', next);
+  push = next;
 }
 function validDevice(d) { return typeof d === 'string' && /^[\w-]{8,64}$/.test(d) ? d : 'unbekannt'; }
 
@@ -1177,7 +1158,7 @@ async function flushPush() {
       else console.error('Push fehlgeschlagen:', e.statusCode || '', e.body || e.message);
     }
   }));
-  if (gone.length) { push.subs = push.subs.filter(s => !gone.includes(s.subscription.endpoint)); await savePush(); }
+  if (gone.length) savePush({ ...push, subs: push.subs.filter(s => !gone.includes(s.subscription.endpoint)) });
 }
 
 // ---------- Essensplan ----------
@@ -1192,7 +1173,7 @@ async function loadRecipe(ref) {
 }
 
 const picnic = createPicnic({
-  dataDir: DATA_DIR,
+  storage,
   plan: () => state.plan,
   list: () => state.items,
   loadRecipe: ref => ref.kind === 'saved' ? Promise.resolve(recipes.find(r => r.id === ref.id)) : loadRecipe(ref)
@@ -1462,8 +1443,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, await suggestPlan(Array.isArray(dates) ? dates.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 14) : []));
     }
     if (req.method === 'GET' && url.pathname === '/api/events') {
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       const viewer = viewerOf(req);
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       res.write(`data: ${JSON.stringify(viewFor(viewer))}\n\n`);
       clients.set(res, viewer);
       req.on('close', () => clients.delete(res));
@@ -1473,8 +1454,14 @@ const server = http.createServer(async (req, res) => {
       const op = await readBody(req, 100_000);
       if (op?.type === 'removeChecked' && state.items.some(i => i.checked)) await backup('vor-loeschen').catch(e => console.error('Sicherung fehlgeschlagen:', e.message));
       const before = snapshot();
-      const changed = applyOp(state, op, ctx(viewerOf(req)));
-      if (changed || op.opId) { state.version++; await saveState(); broadcast(); }
+      const next = structuredClone(state);
+      const changed = applyOp(next, op, ctx(viewerOf(req)));
+      if (changed || (op?.opId && next.applied.includes(op.opId) && !state.applied.includes(op.opId))) {
+        next.version++;
+        storage.saveState(next);
+        state = next;
+        broadcast();
+      }
       if (changed) {
         recordChange(before, validDevice(op.device));
         if (['planSet', 'planDel', 'add', 'edit', 'delete', 'toggle', 'setChecked', 'uncheckAll', 'removeChecked', 'restore'].includes(op.type))
@@ -1487,15 +1474,14 @@ const server = http.createServer(async (req, res) => {
       const { subscription: sub, device } = await readBody(req, 10_000);
       if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth)
         return json(res, 400, { error: 'Ungültige Push-Anmeldung.' });
-      push.subs = push.subs.filter(s => s.subscription.endpoint !== sub.endpoint);
-      push.subs.push({ subscription: { endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } }, device: validDevice(device) });
-      await savePush();
+      const subs = push.subs.filter(s => s.subscription.endpoint !== sub.endpoint);
+      subs.push({ subscription: { endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } }, device: validDevice(device) });
+      savePush({ ...push, subs });
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/push/unsubscribe') {
       const { endpoint } = await readBody(req, 10_000);
-      push.subs = push.subs.filter(s => s.subscription.endpoint !== endpoint);
-      await savePush();
+      savePush({ ...push, subs: push.subs.filter(s => s.subscription.endpoint !== endpoint) });
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && url.pathname === '/api/recipes') {
@@ -1518,7 +1504,7 @@ const server = http.createServer(async (req, res) => {
       return r ? json(res, 200, r) : json(res, 404, { error: trMsg('Rezept nicht gefunden.', req) });
     }
     if (m && m[1] === 'saved' && req.method === 'DELETE') {
-      recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes(); picnic.schedule();
+      saveRecipes(recipes.filter(x => x.id !== m[2])); picnic.schedule();
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/recipe-pdf') {
@@ -1548,17 +1534,21 @@ const server = http.createServer(async (req, res) => {
       const eff = { url: next.url || process.env.MEALIE_URL || '', token: next.token || process.env.MEALIE_TOKEN || '' };
       let total = null;
       if (eff.url) { const r = await mealie('/api/recipes?page=1&perPage=1', eff); total = r.total ?? r.items?.length ?? 0; }
-      mealieCfg = next; await saveMealie(); picnic.schedule();
+      storage.setDocument('mealie', next);
+      mealieCfg = next;
+      picnic.schedule();
       return json(res, 200, { ...mealieStatus(), total });
     }
     if (url.pathname === '/api/ai' && req.method === 'GET') return json(res, 200, aiStatus());
     if (url.pathname === '/api/ai' && req.method === 'POST') {
       const b = await readBody(req, 5000);
       const c = aiInput(b);
-      if (c.provider) aiCfg.provider = c.provider;
-      if (c.target && c.key !== undefined) { if (c.key) aiCfg.keys[c.target] = c.key; else delete aiCfg.keys[c.target]; }
-      if (c.target && c.model !== undefined) { if (c.model) aiCfg.models[c.target] = c.model; else delete aiCfg.models[c.target]; }
-      await saveAI();
+      const next = structuredClone(aiCfg);
+      if (c.provider) next.provider = c.provider;
+      if (c.target && c.key !== undefined) { if (c.key) next.keys[c.target] = c.key; else delete next.keys[c.target]; }
+      if (c.target && c.model !== undefined) { if (c.model) next.models[c.target] = c.model; else delete next.models[c.target]; }
+      storage.setDocument('ai', next);
+      aiCfg = next;
       console.log('KI-Anbindung geändert:', aiLabel() || 'aus');
       return json(res, 200, aiStatus());
     }
@@ -1586,24 +1576,26 @@ const server = http.createServer(async (req, res) => {
     }
     m = /^\/api\/import\/job\/([\da-f]{12})$/.exec(url.pathname);
     if (m && req.method === 'GET') {
-      const job = importJobs.get(m[1]);
+      const job = storage.job(m[1]);
       if (!job) return json(res, 404, { error: trMsg('Import nicht mehr vorhanden – bitte neu starten.', req) });
-      if (!job.done) return json(res, 200, { done: false, stage: trMsg(job.stage, req), s: Math.round((Date.now() - job.t) / 1000) });
-      return job.error ? json(res, job.status, { error: trMsg(job.error, req) }) : json(res, 200, { done: true, result: job.result });
+      if (job.status === 'queued' || job.status === 'running')
+        return json(res, 200, { done: false, stage: trMsg(job.stage, req), s: Math.round((Date.now() - job.created_at) / 1000) });
+      return job.error ? json(res, job.error_status || 500, { error: trMsg(job.error, req) }) : json(res, 200, { done: true, result: job.result });
     }
     if (req.method === 'POST' && url.pathname === '/api/import/queue') {
       const body = await readBody(req, 500_000);
       const urls = Array.isArray(body?.urls) ? body.urls.map(normalizeImportURL) : [];
       if (!urls.length || urls.length > 20 || urls.some(url => !url))
         return json(res, 400, { error: trMsg('Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben.', req) });
-      const unique = [...new Set(urls)];
-      if (queuedImports + unique.length > MAX_PENDING_IMPORTS)
-        return json(res, 429, { error: trMsg('Die Import-Warteschlange ist voll. Versuche es später erneut.', req) });
-      return json(res, 202, { jobs: unique.map(url => ({ url, id: startImportJob(url) })) });
+      return json(res, 202, { jobs: enqueueImports([...new Set(urls)]) });
     }
     if (req.method === 'POST' && url.pathname === '/api/import') {
       const body = await readBody(req, 15_000_000);
-      if (body.url && isVideoUrl(String(body.url))) return json(res, 202, { job: startImportJob(String(body.url)) });
+      if (body.url && isVideoUrl(String(body.url))) {
+        const videoURL = normalizeImportURL(body.url);
+        if (!videoURL) return json(res, 400, { error: trMsg('Ungültiger Link.', req) });
+        return json(res, 202, { job: enqueueImports([videoURL])[0].id });
+      }
       const result = body.url ? await importFromUrl(String(body.url)) : await importFromImage(body.image);
       return json(res, 200, result);
     }
@@ -1617,15 +1609,33 @@ const server = http.createServer(async (req, res) => {
 });
 
 await loadState();
-await loadDeviceKeys();
-await loadAI();
-await loadMealie();
-await loadRecipes();
-await picnic.start();
-await loadPush();
+loadRecipes();
+loadPush();
+picnic.start();
+storage.pruneJobs();
+startImportWorker();
+setInterval(() => {
+  try { storage.pruneJobs(); } catch (error) { console.error('Import-Warteschlange aufräumen:', error.message); }
+}, 3600_000).unref();
 updateYtdlp(); setInterval(updateYtdlp, 24 * 3600 * 1000).unref();
 backup('start').catch(e => console.error('Sicherung fehlgeschlagen:', e.message));
 setInterval(() => backup().catch(e => console.error('Sicherung fehlgeschlagen:', e.message)), 3600 * 1000).unref();
 setTimeout(() => backfillPhotos().catch(e => console.error('Fotos nachladen:', e.message)).then(cleanImages), 20000).unref();
 setInterval(() => cleanImages().catch(() => {}), 24 * 3600 * 1000).unref();
 server.listen(PORT, () => console.log(`ReelMeal läuft auf Port ${PORT} (KI: ${aiLabel() || 'aus'}, Mealie: ${mealieUrl() || 'aus'}, Whisper: ${[WHISPER_GPU_URL && 'GPU ' + WHISPER_GPU_URL, WHISPER_URL && 'CPU ' + WHISPER_URL].filter(Boolean).join(' / ') || 'aus'})`));
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`ReelMeal beendet (${signal}).`);
+  server.close(() => {
+    try { storage.close(); } catch (error) { console.error('Datenbank schließen:', error.message); }
+    process.exit(0);
+  });
+  setTimeout(() => {
+    try { storage.close(); } catch {}
+    process.exit(0);
+  }, 3000).unref();
+}
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));

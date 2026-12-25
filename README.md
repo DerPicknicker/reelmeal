@@ -100,7 +100,7 @@ In the app under **More → AI provider** you can choose:
 
 "Test" checks the settings before they are saved.
 
-Keys are stored only in `data/ai.json` (mode 600) and are never sent back to the app, which shows just the last 4 characters.
+Keys are stored only in the local SQLite database (mode 600) and are never sent back to the app, which shows just the last 4 characters.
 Anyone who can reach the app can switch providers but cannot read a key.
 
 **Defaults via `.env`:**
@@ -148,6 +148,20 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+
+## SQLite storage and backups
+
+ReelMeal uses the SQLite module built into Node.js 22.13 or later. On first startup, it imports existing JSON data from `DATA_DIR` into `reelmeal.sqlite` in a single transaction. Recipe photos and video stills live in `images/`. Keep the whole data directory on persistent local storage and use one ReelMeal server per directory. Pending imports resume after a server restart, including the job that was running when the server stopped.
+
+Export a portable JSON backup or restore one into a new data directory:
+
+```sh
+npm run backup -- export ./reelmeal-backup
+npm run backup -- import ./reelmeal-backup ./restored-data
+DATA_DIR=./restored-data npm start
+```
+
+Set `DATA_DIR` on export if the source database is in a custom location. The export includes recipe images, queued imports, and server settings, including any saved integration tokens. A legacy backup directory containing `list.json` or `recipes.json` can also be restored. Stopping the source server during export gives a fixed snapshot of the images as well as the database contents.
 
 ## Fullscreen cook mode
 
@@ -202,9 +216,9 @@ The service worker (`public/sw.js`) always loads from the server first. Offline,
 ## Recipes & Mealie
 
 The **Recipes** section shows two libraries:
-- **My recipes:** imported recipes saved with "Save to my recipes". They are stored in `data/recipes.json` together with their steps, and ingredients you deselected count as pantry staples next time.
+- **My recipes:** imported recipes saved with "Save to my recipes". They are stored in the local SQLite database together with their steps, and ingredients you deselected count as pantry staples next time.
 - **Mealie:** all recipes from your Mealie instance. Set the address and an API token in the app under
-  **More → Mealie** (create the token in Mealie under *Profile → API Tokens*). Both are stored in `data/mealie.json`
+  **More → Mealie** (create the token in Mealie under *Profile → API Tokens*). Both are stored in the local SQLite database
   (mode 600), survive container rebuilds and are never sent back to the app. `MEALIE_URL` / `MEALIE_TOKEN` in `.env` are only defaults.
 
 A recipe can be opened directly by link: `/?recipe=saved/<id>` or `/?recipe=mealie/<slug>` (`GET /api/recipes` lists the IDs),
@@ -218,7 +232,7 @@ with the amount for the chosen servings. Recipes without a serving count get a m
 
 The server keeps snapshots of the list in `data/backups/`: every hour (only if something changed), on every start
 and right before ticked items are deleted. They are kept for 7 days (`BACKUP_KEEP_DAYS`). Recipes are backed up hourly too.
-To restore, stop the container and copy the wanted `list-….json` over `data/list.json`.
+To restore a full backup, run `npm run backup -- import ./reelmeal-backup ./restored-data` and point `DATA_DIR` at the restored directory. To restore an hourly snapshot from `data/backups/`, copy the chosen `list-….json` (and optional `recipes-….json`) into a new directory as `list.json` (and `recipes.json`), then import it with `npm run backup -- import` or start ReelMeal with `DATA_DIR` pointing at that directory.
 
 Deleting ticked items and finishing a shopping trip ask for confirmation first, and can still be undone for a few seconds.
 
@@ -231,7 +245,7 @@ Changes from other devices (added, ticked, unticked, removed) are batched:
 - Whoever made the change gets no message.
 - Changes that cancel out within the window (added, then deleted) are not reported.
 
-VAPID keys and subscriptions are stored in `data/push.json`.
+VAPID keys and subscriptions are stored in the local SQLite database.
 
 ## Voice input
 

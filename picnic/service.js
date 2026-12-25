@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nameKey } from '../public/shared/groups.js';
@@ -33,23 +31,15 @@ function localDate() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function createPicnic({ dataDir, plan, list = () => [], loadRecipe, call = request }) {
-  const file = path.join(dataDir, 'picnic.json');
+export function createPicnic({ storage, plan, list = () => [], loadRecipe, call = request }) {
   let config = empty(), pending, products = new Map(), queue = Promise.resolve(), timer;
   let problem = '', lastSync = null, needs = [], busy = false, automaticMatches = [];
   const catalogue = new Map();
   const challengeTTL = 5 * 60000;
 
-  async function save(next) {
-    await fs.mkdir(dataDir, { recursive: true });
-    const temp = file + '.tmp';
-    try {
-      await fs.writeFile(temp, JSON.stringify(next), { mode: 0o600 });
-      await fs.rename(temp, file);
-    } catch (error) {
-      await fs.rm(temp, { force: true }).catch(() => {});
-      throw error;
-    }
+  function save(next) {
+    try { storage.setDocument('picnic', next); }
+    catch (error) { throw Object.assign(new Error('storage', { cause: error }), { code: 'storage' }); }
     config = next;
   }
 
@@ -333,9 +323,8 @@ export function createPicnic({ dataDir, plan, list = () => [], loadRecipe, call 
     status,
     schedule,
     action: input => run(() => action(input)),
-    async start() {
-      try { config = { ...empty(), ...JSON.parse(await fs.readFile(file, 'utf8')) }; }
-      catch (error) { if (error.code !== 'ENOENT') { problem = 'storage'; return; } }
+    start() {
+      config = { ...empty(), ...storage.getDocument('picnic') };
       schedule();
       setInterval(schedule, 60000).unref();
     }
