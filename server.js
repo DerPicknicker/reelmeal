@@ -14,6 +14,7 @@ import jpeg from 'jpeg-js';
 import { GROUPS, OLD_GROUPS, PANTRY_RE, classify, keywordGroup, nameKey } from './public/shared/groups.js';
 import { mergeNotes, scaleNote, addLabel } from './public/shared/qty.js';
 import { normalize, applyOp, clean, canSee, canSeeSub } from './public/shared/ops.js';
+import { createPicnic } from './picnic/service.js';
 import { parseSpoken, guessTab } from './public/shared/speech.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1050,6 +1051,12 @@ async function loadRecipe(ref) {
   return r;
 }
 
+const picnic = createPicnic({
+  dataDir: DATA_DIR,
+  plan: () => state.plan,
+  loadRecipe: ref => ref.kind === 'saved' ? Promise.resolve(recipes.find(r => r.id === ref.id)) : loadRecipe(ref)
+});
+
 // Zutaten aller gewählten Tage: auf Portionen umrechnen, über Rezepte hinweg addieren
 async function planIngredients(dates) {
   const out = new Map(), meals = [];
@@ -1288,6 +1295,19 @@ const server = http.createServer(async (req, res) => {
       return res.end(buf);
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, { ...viewFor(viewerOf(req)), groups: GROUPS, ai: !!aiConfig(), mealie: !!mealieUrl(), stt: !!(WHISPER_URL || WHISPER_GPU_URL) });
+    if (url.pathname === '/api/picnic') {
+      if (req.method === 'GET') return json(res, 200, picnic.status());
+      if (req.method === 'POST') {
+        if (req.headers['sec-fetch-site'] === 'cross-site' || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''))
+          return json(res, 403, { error: 'invalid' });
+        const body = await readBody(req, 5000);
+        try { return json(res, 200, await picnic.action(body || {})); }
+        catch (error) {
+          const known = ['unavailable', 'remote', 'invalid', 'auth', 'invalidCode', 'disabled', 'disconnectFirst', 'packageConflict'];
+          return json(res, 400, { error: known.includes(error.code) ? error.code : 'storage' });
+        }
+      }
+    }
     if (req.method === 'POST' && url.pathname === '/api/plan/ingredients') {
       const { dates } = await readBody(req, 10_000);
       return json(res, 200, await planIngredients(Array.isArray(dates) ? dates.slice(0, 31) : []));
@@ -1310,7 +1330,10 @@ const server = http.createServer(async (req, res) => {
       const before = snapshot();
       const changed = applyOp(state, op, ctx(viewerOf(req)));
       if (changed || op.opId) { state.version++; await saveState(); broadcast(); }
-      if (changed) recordChange(before, validDevice(op.device));
+      if (changed) {
+        recordChange(before, validDevice(op.device));
+        if (op.type === 'planSet' || op.type === 'planDel') picnic.schedule();
+      }
       return json(res, 200, { version: state.version });
     }
     if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: push.vapid.publicKey });
@@ -1349,11 +1372,12 @@ const server = http.createServer(async (req, res) => {
       return r ? json(res, 200, r) : json(res, 404, { error: trMsg('Rezept nicht gefunden.', req) });
     }
     if (m && m[1] === 'saved' && req.method === 'DELETE') {
-      recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes();
+      recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes(); picnic.schedule();
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/recipes') {
       const id = await storeRecipe(await readBody(req, 200_000));
+      picnic.schedule();
       return json(res, 200, { ok: true, id });
     }
     if (url.pathname === '/api/mealie' && req.method === 'GET') return json(res, 200, mealieStatus());
@@ -1369,7 +1393,7 @@ const server = http.createServer(async (req, res) => {
       const eff = { url: next.url || process.env.MEALIE_URL || '', token: next.token || process.env.MEALIE_TOKEN || '' };
       let total = null;
       if (eff.url) { const r = await mealie('/api/recipes?page=1&perPage=1', eff); total = r.total ?? r.items?.length ?? 0; }
-      mealieCfg = next; await saveMealie();
+      mealieCfg = next; await saveMealie(); picnic.schedule();
       return json(res, 200, { ...mealieStatus(), total });
     }
     if (url.pathname === '/api/ai' && req.method === 'GET') return json(res, 200, aiStatus());
@@ -1433,6 +1457,7 @@ await loadDeviceKeys();
 await loadAI();
 await loadMealie();
 await loadRecipes();
+await picnic.start();
 await loadPush();
 updateYtdlp(); setInterval(updateYtdlp, 24 * 3600 * 1000).unref();
 backup('start').catch(e => console.error('Sicherung fehlgeschlagen:', e.message));

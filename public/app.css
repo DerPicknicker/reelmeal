@@ -426,3 +426,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
   .seg button { font-size: .86rem; padding: 0 4px; }
   .market select { max-width: 84px; }
 }
+
+#picnicSettings h3 { margin: 0 0 8px; font-size: 1rem; }
+#pcNeeded button, #pcMapped button { width: 100%; justify-content: space-between; text-align: start; white-space: normal; }
+#pcMapped { margin-top: 8px; }
+#pcMapping label { min-width: 0; }
