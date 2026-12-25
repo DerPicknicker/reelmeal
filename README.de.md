@@ -132,6 +132,10 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+## Mehrere Rezepte importieren
+
+Unter **Rezepte** bis zu 20 Links zu Rezeptseiten, Reels oder Shorts einfügen, einen pro Zeile, und **Import starten** wählen. ReelMeal arbeitet die Warteschlange nacheinander ab. Fertige Rezepte einzeln prüfen und speichern. Fehlgeschlagene Einträge lassen sich erneut versuchen. Beim Neuladen bleiben die Einträge im selben Browser-Tab erhalten.
+
 ## Als App installieren (PWA)
 
 Über HTTPS (z. B. `https://shop.example.com`) lässt sich die Liste als App installieren:

@@ -1,7 +1,7 @@
 // Netzwerk zuerst, Cache als Rückfall: online immer aktuell, offline die zuletzt geladene Liste.
-const CACHE = 'reelmeal-v20';
+const CACHE = 'reelmeal-import-queue-v1';
 const SHELL = ['/', '/app.js', '/app.css', '/shared/groups.js', '/shared/qty.js', '/shared/ops.js', '/shared/speech.js',
-  '/js/core.js', '/js/store.js', '/js/i18n.js', '/js/list.js', '/js/recipes.js', '/js/plan.js', '/js/voice.js', '/js/settings.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon.svg', '/favicon.svg', '/fonts/plus-jakarta-sans.woff2', '/logo-mark.svg', '/logo-mark-dark.svg', '/apple-touch-icon.png'];
+  '/js/core.js', '/js/store.js', '/js/i18n.js', '/js/list.js', '/js/recipes.js', '/js/importqueue.js', '/js/plan.js', '/js/voice.js', '/js/settings.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon.svg', '/favicon.svg', '/fonts/plus-jakarta-sans.woff2', '/logo-mark.svg', '/logo-mark-dark.svg', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

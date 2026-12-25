@@ -148,6 +148,10 @@ npm install
 node server.js   # http://localhost:8080
 ```
 
+## Importing multiple recipe links
+
+Under **Recipes**, paste up to 20 links to recipe pages, Reels, or Shorts, one per line, and select **Start import**. ReelMeal processes the batch in order. Review and save the recipes separately, and retry failed entries from the queue. The server continues queued work if you navigate away. The current browser tab remembers its entries on reload, and completed server jobs stay available for one hour.
+
 ## Installing as an app (PWA)
 
 Served over HTTPS (e.g. `https://shop.example.com`), the list can be installed as an app:
