@@ -696,6 +696,7 @@ function ingredientsFromText(text) {
 }
 
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+const FFPROBE = process.env.FFPROBE_PATH || (path.isAbsolute(FFMPEG) ? path.join(path.dirname(FFMPEG), 'ffprobe') : 'ffprobe');
 const FRAME_SCHEMA = {
   type: 'object',
   properties: { matches: { type: 'array', items: {
@@ -705,17 +706,27 @@ const FRAME_SCHEMA = {
   } } },
   required: ['matches'], additionalProperties: false
 };
-const FRAME_SYSTEM = 'You match cooking video stills to recipe steps. Pick at most four distinct images. Match observable preparation actions or results. Skip titles, faces, ads, duplicate views and steps without a clear match. Use the supplied step and image numbers.';
+const FRAME_SYSTEM = 'You match cooking video stills to recipe steps. Pick at most four distinct images, with at most one image per step. Match observable preparation actions or results. Skip titles, faces, ads, duplicate views and steps without a clear match. Use the supplied step and image numbers.';
 
 function frameCommand(args, timeout = 12000) {
   return new Promise((resolve, reject) => execFile(FFMPEG, args, { timeout, maxBuffer: 128_000 }, error =>
     error ? reject(error) : resolve()));
 }
 
+function probeDuration(mediaPath, timeout = 5000) {
+  return new Promise(resolve => execFile(FFPROBE, [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', mediaPath
+  ], { timeout, maxBuffer: 64_000 }, (error, stdout) => {
+    const value = Number(String(stdout || '').trim());
+    resolve(!error && Number.isFinite(value) && value > 0 ? value : NaN);
+  }));
+}
+
 async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
-  const duration = Number(info.duration);
-  if (!cfg || cfg.provider === 'deepseek' || process.env.VIDEO_STEP_IMAGES === 'off' || !steps.length ||
-      !Number.isFinite(duration) || duration < 2 || duration > VIDEO_MAX_S) return [];
+  if (!cfg || cfg.provider === 'deepseek' || process.env.VIDEO_STEP_IMAGES === 'off' || !steps.length) return [];
+  let duration = Number(info.duration);
+  if (!Number.isFinite(duration) || duration <= 0) duration = await probeDuration(file);
+  if (Number.isFinite(duration) && (duration < 2 || duration > VIDEO_MAX_S)) return [];
   await frameCommand(['-version'], 3000);
   progress('Bilder für die Kochschritte werden ausgewählt …');
   let visual = file;
@@ -726,6 +737,11 @@ async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
     if (await exists(COOKIES_FILE)) args.push('--cookies', COOKIES_FILE);
     visual = (await ytdlp([...args, '--', url], 60000)).trim().split('\n').pop();
     if (!visual) return [];
+  }
+  if (!Number.isFinite(duration) || duration <= 0) duration = await probeDuration(visual);
+  if (!Number.isFinite(duration) || duration < 2 || duration > VIDEO_MAX_S) {
+    console.error('Video step images: could not determine valid duration.');
+    return [];
   }
   const candidates = [];
   for (let index = 0; index < 8; index++) {
