@@ -177,7 +177,7 @@ export function startSync() {
 export async function api(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lang': LANG }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || t('Fehler'));
+  if (!r.ok) throw Object.assign(new Error(j.error || t('Fehler')), { diagnostic: j.diagnostic });
   return j;
 }
 export async function getJSON(path) {

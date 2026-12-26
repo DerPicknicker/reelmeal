@@ -113,7 +113,7 @@ export function chooseProduct(name, need, products) {
   stock.forEach((product, index) => {
     const score = identityScore(name, product.name);
     const available = Number.isInteger(product.maxCount) ? product.maxCount : 99;
-    if (score < 0 || available < 1) return;
+    if (score < 0 || product.available === false || available < 1) return;
     const packs = [readPack(product.size), readPack(product.sizeHint)].filter(Boolean);
     const compatible = unit ? packs.find(candidate => candidate.unit === unit) : null;
     if (unit && !compatible && !(amount <= (smallAmount[unit] || 0))) return;
