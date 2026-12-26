@@ -99,6 +99,25 @@ Vorgaben per `.env` sind weiterhin möglich: `ANTHROPIC_API_KEY`, `OPENAI_API_KE
 Anbieter mit Key. DeepSeek liest keine Bilder (kein Screenshot-Import) und hält sich nicht garantiert ans JSON-Schema.
 Mit einem Cloud-Anbieter zerlegt auch die Spracheingabe den Text per KI.
 
+### Cloud-Spracherkennung und Rezeptanalyse
+
+Trage im ausgecheckten Repository `OPENAI_API_KEY` in `.env` ein oder hinterlege den Key unter **Mehr → KI-Anbindung → OpenAI**.
+Wähle OpenAI für die Analyse, um denselben Key für den gesamten Ablauf zu nutzen. Du kannst auch Claude
+oder DeepSeek wählen und den OpenAI-Key für die Spracherkennung hinterlegen.
+
+```sh
+docker compose -f docker-compose.cloud.yml up -d --build
+```
+
+Öffne `http://localhost:8090`. ReelMeal lädt die Tonspur, bereitet sie auf und sendet sie zur Verschriftung an OpenAI.
+Der gewählte Cloud-Anbieter analysiert die Mitschrift und die Videobeschreibung. Rezept und Mitschrift erscheinen in
+der Importvorschau. Auch Mikrofonaufnahmen werden mit OpenAI verschriftet, danach erscheint die Artikelliste zur Prüfung.
+Die Compose-Datei startet einen ReelMeal-Dienst und nutzt das vorhandene Verzeichnis `./data`. Beim Wechsel vom
+Standard-Setup im selben Compose-Projekt entfernt `--remove-orphans` beim Start die bisherigen Whisper-Container.
+
+Das voreingestellte Modell zur Spracherkennung ist `gpt-transcribe`. Mit `OPENAI_STT_MODEL` lässt es sich in `.env` ändern.
+Für eine bestehende Installation lässt sich die Cloud-Spracherkennung mit `STT_PROVIDER=openai` und dem OpenAI-Key aktivieren.
+
 ### Rezept aus Reel / Short
 
 In das Link-Feld passt auch ein Link zu einem **Instagram-Reel, YouTube-Short/-Video oder TikTok** (max. 15 min,
@@ -107,12 +126,13 @@ Teilen-Menü von Instagram/YouTube – teilen, und der Import startet sofort.
 
 1. [yt-dlp](https://github.com/yt-dlp/yt-dlp) (im Image unter `/opt/yt-dlp`, aktualisiert sich beim Start und täglich
    selbst; `YTDLP_AUTO_UPDATE=off` schaltet das ab) lädt nur die Tonspur plus Titel und Beschreibung.
-2. Whisper verschriftet den Ton (GPU/CPU wie bei der Spracheingabe, Sprache wird automatisch erkannt).
+2. Whisper oder OpenAI verschriftet den Ton und erkennt die Sprache automatisch.
 3. Die KI macht aus Beschreibung + Mitschrift Zutaten (mit Mengen, falls genannt) und Zubereitungsschritte.
    Ohne KI werden nur Zutatenzeilen aus der Beschreibung („200 g Mehl“) übernommen.
 
 Das dauert je nach Länge und GPU 30 s bis 2 min; die App zeigt den Fortschritt (läuft als Hintergrund-Job, kein
 Proxy-Timeout). Danach öffnet sich das Rezept-Blatt: abwählen, „Auf die Liste“ oder „Planen“; „In meinen Rezepten speichern“ merkt auch die Zubereitung.
+**Rezept neu scannen** startet den Import über den Quelllink erneut und zeigt das Ergebnis zur Prüfung an.
 
 Instagram liefert manche Reels nur angemeldet aus. Dann eine `cookies.txt` (Netscape-Format, z. B. per
 Browser-Erweiterung „Get cookies.txt LOCALLY“ aus einer eingeloggten Instagram-Sitzung) nach `data/cookies.txt` legen –
@@ -178,9 +198,9 @@ Die VAPID-Schlüssel und Anmeldungen liegen in `data/push.json`.
 ## Spracheingabe
 
 🎤 neben dem Eingabefeld: sprechen („zwei Liter Milch, 500 Gramm Hack und Spülmittel“), nochmal tippen zum Beenden (max. 60 s).
-Die Aufnahme geht an den eigenen Server und wird dort mit
-[whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice) (faster-whisper) verschriftet –
-nichts geht an Google o. ä.:
+Im Standard-Setup geht die Aufnahme an den eigenen Server und wird dort mit
+[whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice) (faster-whisper) verschriftet.
+Bei aktivierter Cloud-Spracherkennung sendet ReelMeal die Aufnahme zur Verschriftung an OpenAI.
 
 - **GPU** (`reelmeal-whisper-gpu`, `large-v3-turbo`, int8, ~1,2 GB VRAM, ~1,5 s): wird genommen, wenn die GPU frei ist.
   Das Modell wird nach 5 min ohne Nutzung aus dem VRAM entladen.
@@ -195,7 +215,7 @@ nichts geht an Google o. ä.:
 Danach zerlegt der Server den Text in Artikel (Mengen, Zahlwörter, Korrekturen wie „drei, nein vier Zwiebeln“,
 Lebensmittel/Haushalt, Abteilung) – mit Regeln, oder per KI, wenn ein Cloud-Anbieter gewählt ist (`VOICE_AI=off`
 schaltet das ab). Nichts landet ungefragt auf der Liste: erst nach Prüfen, Korrigieren und Abwählen in der Vorschau.
-Ohne `WHISPER_URL` gibt es nur das Textfeld.
+Die Mikrofontaste ist verfügbar, sobald ein Anbieter für die Spracherkennung eingerichtet ist.
 
 ## Essensplan
 

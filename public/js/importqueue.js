@@ -92,33 +92,37 @@ export function setupImportQueue({ review, report, canAutoOpen }) {
     }
   }
 
-  async function enqueue(text, { open = false, replace = null } = {}) {
-    if (submitting) return false;
-    const parsed = parseLinks(text);
-    if (!parsed.length || parsed.length > BATCH_SIZE || parsed.some(url => !url)) {
-      report(t('Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben.'), true);
+  async function enqueue(text, { open = false, replace = null, rescan = false, onReport = report } = {}) {
+    if (submitting) {
+      if (rescan) onReport(t('Ein Import wird gerade angelegt. Versuche es gleich erneut.'), true);
       return false;
     }
+    const parsed = parseLinks(text);
+    if (!parsed.length || parsed.length > BATCH_SIZE || parsed.some(url => !url)) {
+      onReport(t('Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben.'), true);
+      return false;
+    }
+    if (rescan) replace = entries.find(entry => entry.url === parsed[0] && entry.status !== 'pending')?.id;
     const urls = [...new Set(parsed)].filter(url => !entries.some(entry => entry.id !== replace && entry.url === url));
-    if (!urls.length) { report(t('Diese Links sind bereits in der Warteschlange.'), true); return false; }
+    if (!urls.length) { onReport(t('Diese Links sind bereits in der Warteschlange.'), true); return false; }
     if (entries.length + urls.length - (replace ? 1 : 0) > MAX_ENTRIES) {
-      report(t('Zu wenig Platz in der Warteschlange. Entferne zuerst fertige Einträge.'), true);
+      onReport(t('Zu wenig Platz in der Warteschlange. Entferne zuerst fertige Einträge.'), true);
       return false;
     }
     submitting = true;
     $('#impGo').disabled = true;
-    report('');
+    onReport('');
     try {
       const result = await api('/api/import/queue', { urls });
       if (replace) entries = entries.filter(entry => entry.id !== replace);
       const added = result.jobs.map(job => ({ ...job, status: 'pending', detail: '' }));
       entries.push(...added);
-      if (open && added.length === 1 && entries.filter(entry => entry.status === 'pending').length === 1) autoOpen = added[0].id;
+      if (open && added.length === 1 && (rescan || entries.filter(entry => entry.status === 'pending').length === 1)) autoOpen = added[0].id;
       notify();
       schedule(0);
       return true;
     } catch (error) {
-      report(navigator.onLine ? error.message : t('Offline – zum Importieren wird eine Verbindung gebraucht.'), true);
+      onReport(navigator.onLine ? error.message : t('Offline – zum Importieren wird eine Verbindung gebraucht.'), true);
       return false;
     } finally {
       submitting = false;

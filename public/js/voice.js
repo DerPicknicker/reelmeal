@@ -1,4 +1,4 @@
-// Spracheingabe: Aufnahme im Browser → Whisper auf dem eigenen Server → Artikel erkennen → Bestätigung.
+// Spracheingabe: Aufnahme im Browser → Mitschrift → Artikel erkennen → Bestätigung.
 import { GROUPS, nameKey } from '../shared/groups.js';
 import { $, $$, esc, vibrate, app, state, store, go } from './core.js';
 import { t, tg, LANG, fmtNum } from './i18n.js';
@@ -69,7 +69,9 @@ async function sendAudio(blob) {
     if (!r.ok) throw new Error(j.error || t('Spracherkennung fehlgeschlagen.'));
     if (!j.text) { voiceStage('input'); micLabel(); return vmsg(t('Nichts verstanden – nochmal sprechen oder tippen.'), true); }
     voiceText.value = [voiceText.value.trim(), j.text].filter(Boolean).join(', ');
-    lastStt = t('verschriftet auf {dev} in {s} s', { dev: j.device === 'gpu' ? 'GPU' : 'CPU', s: fmtNum(j.ms / 1000) }) + (j.device === 'cpu' && j.why ? ` (${j.why})` : '');
+    const seconds = fmtNum(j.ms / 1000);
+    lastStt = j.device === 'cloud' ? t('von OpenAI verschriftet in {s} s', { s: seconds })
+      : t('verschriftet auf {dev} in {s} s', { dev: j.device === 'gpu' ? 'GPU' : 'CPU', s: seconds }) + (j.device === 'cpu' && j.why ? ` (${j.why})` : '');
     recognizeVoice();
   } catch (e) {
     voiceStage('input'); micLabel();
@@ -81,7 +83,8 @@ export function openVoice() {
   const mic = app.stt && CAN_REC;
   $('#micBtn').hidden = !mic; micLabel();
   $('#micHint').textContent = t(mic
-    ? 'z. B. „zwei Liter Milch, 500 Gramm Hack und Spülmittel“ – wird auf deinem Server verschriftet'
+    ? (app.sttCloud ? 'Deine Aufnahme wird zur Verschriftung an OpenAI gesendet.'
+      : 'z. B. „zwei Liter Milch, 500 Gramm Hack und Spülmittel“ – wird auf deinem Server verschriftet')
     : app.stt ? 'Dieser Browser kann nicht aufnehmen – tippe die Artikel ein.' : 'Keine Spracherkennung eingerichtet – tippe die Artikel ein.');
   voiceDlg.showModal();
   if (mic) startRecording(); else voiceText.focus();

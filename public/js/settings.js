@@ -1,6 +1,6 @@
 // Einstellungen („Mehr“): Gerät + Push, Standard-Portionen, KI-Anbindung, Märkte & Laufweg, Verbindung.
 import { GROUPS, orderedGroups, learnedOrder } from '../shared/groups.js';
-import { $, $$, esc, rid, icon, app, state, device, commit, onEnter, toast, api, getJSON, updateDot, store, ask } from './core.js';
+import { $, $$, esc, rid, icon, app, state, device, commit, onEnter, toast, api, getJSON, updateDot, updateSttStatus, store, ask } from './core.js';
 import './picnic.js';
 import { invalidateKnown } from './recipes.js';
 import { t, tg, LANG_PREF, fmtNum } from './i18n.js';
@@ -81,7 +81,7 @@ $('#aiSave').addEventListener('click', async function () {
   this.disabled = true;
   try {
     aiStatus = await api('/api/ai', aiForm());
-    app.ai = !!aiStatus.active; invalidateKnown();
+    app.ai = !!aiStatus.active; updateSttStatus(aiStatus); invalidateKnown();
     $('#aiKey').value = ''; renderAI();
     aiMsg(aiStatus.label ? esc(t('Gespeichert – {label}.', { label: aiStatus.label })) : t('Gespeichert – KI ist aus.'), !aiStatus.label && $('#aiProv').value !== 'off');
   } catch (e) { aiMsg(esc(e.message), true); }
@@ -90,7 +90,7 @@ $('#aiSave').addEventListener('click', async function () {
 $('#aiKeyDel').addEventListener('click', async () => {
   const p = $('#aiProv').value;
   if (!await ask({ title: t('Gespeicherten {name}-Key löschen?', { name: $('#aiProv').selectedOptions[0].text }), ok: t('Löschen'), danger: true })) return;
-  try { aiStatus = await api('/api/ai', { target: p, key: '' }); app.ai = !!aiStatus.active; renderAI(); aiMsg(t('Key gelöscht.')); }
+  try { aiStatus = await api('/api/ai', { target: p, key: '' }); app.ai = !!aiStatus.active; updateSttStatus(aiStatus); renderAI(); aiMsg(t('Key gelöscht.')); }
   catch (e) { aiMsg(esc(e.message), true); }
 });
 
