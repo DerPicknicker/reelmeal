@@ -177,6 +177,12 @@
         <details id="pcAssignments" hidden><summary>Gespeicherte Zuordnungen</summary><div id="pcMapped" class="form"></div></details>
       </div>
       <p id="pcError" class="msg err" role="alert" hidden></p>
+      <div id="pcDiagnostic" class="form" hidden>
+        <p class="hint">Kopiere den Fehlerbericht und teile ihn mit dem ReelMeal-Support.</p>
+        <textarea id="pcErrorDetails" rows="6" readonly aria-label="Picnic-Fehlerbericht"></textarea>
+        <button id="pcCopyError" class="btn" type="button">Fehlerbericht kopieren</button>
+        <p id="pcCopyStatus" class="hint" role="status"></p>
+      </div>
     </div>
 
     <div class="card form">

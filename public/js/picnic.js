@@ -8,18 +8,19 @@ const messages = {
   unavailable: 'Picnic benötigt Python 3.13 und das installierte Picnic-Paket.',
   auth: 'Picnic-Anmeldung fehlgeschlagen oder abgelaufen. Bitte erneut anmelden.',
   invalidCode: 'Der Bestätigungscode ist ungültig oder abgelaufen.',
-  remote: 'Picnic konnte die Anfrage nicht abschließen. Versuche es erneut.',
+  remote: 'Picnic konnte die Anfrage nicht abschließen.',
+  rateLimited: 'Picnic hat zu viele Anfragen gemeldet. Warte vor dem nächsten Abgleich.',
   invalid: 'Bitte prüfe deine Picnic-Eingaben.',
   disabled: 'Aktiviere zuerst die Synchronisierung.',
   disconnectFirst: 'Trenne zuerst das aktuell verbundene Konto.',
   packageConflict: 'Für dieses Produkt ist bereits eine andere Packungsgröße gespeichert.',
   recipe: 'Ein Rezept im Essensplan konnte nicht geladen werden.',
   limit: 'Eine Menge im Essensplan überschreitet 99 Packungen.',
-  cartChanged: 'Picnic hat eine andere Warenkorbmenge gemeldet. Die Synchronisierung wird erneut versucht.',
+  cartChanged: 'Picnic hat eine andere Warenkorbmenge gemeldet.',
   storage: 'Die Picnic-Einstellungen konnten nicht gespeichert oder gelesen werden.'
 };
 
-let status = null, active = false, ingredient = null, matches = [], listsKey = '';
+let status = null, active = false, ingredient = null, matches = [], listsKey = '', localError = null;
 
 function render(data) {
   status = data;
@@ -28,10 +29,12 @@ function render(data) {
   $('#pcVerify').hidden = !data.challenge;
   $('#pcConnected').hidden = !data.connected || data.challenge || data.savePending;
   $('#pcEnabled').checked = data.enabled;
-  $('#pcSync').disabled = active || data.busy || !data.enabled;
+  $('#pcSync').disabled = active || data.busy || !data.connected;
   const statusText = data.savePending ? t('Anmeldung bestätigt. Speichere die Verbindung erneut.')
     : data.challenge ? t('Gib den von Picnic gesendeten Code ein.')
     : data.busy ? t('Picnic-Warenkorb wird synchronisiert …')
+    : data.connected && data.enabled && data.autoPaused ? t('Automatische Synchronisierung nach Fehlern angehalten. Starte den Abgleich manuell.')
+    : data.enabled && data.failureCount ? t('Synchronisierung fehlgeschlagen ({n}/3).', { n: data.failureCount })
     : data.enabled ? data.lastSync ? t('Zuletzt synchronisiert: {date}', { date: new Date(data.lastSync).toLocaleString(LANG) }) : t('Synchronisierung aktiv.')
     : data.connected ? t('Verbunden. Synchronisierung pausiert.') : t('Nicht eingerichtet.');
   if ($('#pcStatus').textContent !== statusText) $('#pcStatus').textContent = statusText;
@@ -53,18 +56,46 @@ function render(data) {
     $('#pcMapped').innerHTML = data.mappings.map(m =>
       `<button class="btn" type="button" data-unmap="${esc(m.key)}"><span>${esc(m.key)} → ${esc(m.name)}</span><span>${t('Entfernen')}</span></button>`).join('');
   }
-  showError(data.problem);
+  showError(localError?.code || data.problem, localError ? localError.diagnostic : data.diagnostic, data);
 }
 
-function showError(code) {
+function showError(code, diagnostic, data = status) {
   const box = $('#pcError');
   box.hidden = !code;
-  box.textContent = code ? t(messages[code] || 'Picnic konnte die Anfrage nicht abschließen. Versuche es erneut.') : '';
+  const messagesToShow = code ? [t(messages[code] || 'Picnic konnte die Anfrage nicht abschließen.')] : [];
+  if (code && data?.autoPaused) messagesToShow.push(t('Automatische Synchronisierung angehalten. Nutze „Jetzt synchronisieren“, um sie wieder aufzunehmen.'));
+  if (code && Date.now() < (data?.cooldownUntil || 0)) messagesToShow.push(t('Nächster Versuch frühestens: {date}', { date: new Date(data.cooldownUntil).toLocaleString(LANG) }));
+  box.textContent = messagesToShow.join(' ');
+  $('#pcDiagnostic').hidden = !code || !diagnostic;
+  const details = $('#pcErrorDetails');
+  const value = diagnostic ? ['ReelMeal / Picnic', ...Object.entries(diagnostic).map(([key, value]) => `${key}: ${value}`)].join('\n') : '';
+  if (details.value !== value) {
+    details.value = value;
+    $('#pcCopyStatus').textContent = '';
+  }
 }
+
+$('#pcCopyError').addEventListener('click', async () => {
+  const details = $('#pcErrorDetails');
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(details.value);
+    else {
+      details.focus();
+      details.select();
+      if (!document.execCommand('copy')) throw new Error('copy');
+    }
+    $('#pcCopyStatus').textContent = t('Fehlerbericht kopiert.');
+  } catch {
+    details.focus();
+    details.select();
+    $('#pcCopyStatus').textContent = t('Bitte kopiere den markierten Fehlerbericht manuell.');
+  }
+});
 
 async function submit(input) {
   if (active) return null;
   active = true;
+  localError = null;
   showError('');
   const panel = $('#picnicSettings');
   panel.setAttribute('aria-busy', 'true');
@@ -75,14 +106,17 @@ async function submit(input) {
     return next;
   } catch (error) {
     const current = await getJSON(endpoint).catch(() => status);
+    const code = Object.hasOwn(messages, error.message) ? error.message : 'remote';
+    const diagnostic = error.diagnostic || (code === 'remote' ? { time: new Date().toISOString(), operation: input.action, code, reason: 'No Picnic diagnostic received from ReelMeal' } : null);
+    localError = { code, diagnostic };
     if (current) render(current);
-    showError(error.message);
+    else showError(code, diagnostic);
     return null;
   } finally {
     active = false;
     panel.removeAttribute('aria-busy');
     panel.querySelectorAll('button, input, select').forEach(el => { el.disabled = false; });
-    $('#pcSync').disabled = !status?.enabled || status.busy;
+    $('#pcSync').disabled = !status?.connected || status.busy;
   }
 }
 
@@ -99,8 +133,7 @@ setInterval(async () => {
   if (app.view !== 'more' || active || !status?.connected) return;
   try {
     const next = await getJSON(endpoint);
-    if (!active && !$('#pcError').textContent) render(next);
-    else if (!active && next.problem) render(next);
+    if (!active) render(next);
   } catch { /* The next visit can refresh the settings. */ }
 }, 3500);
 

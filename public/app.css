@@ -333,11 +333,11 @@ dialog[open] { display: flex; flex-direction: column; animation: up .22s ease-ou
 dialog.tall[open] { height: 92dvh; }
 @media (min-width: 640px) { dialog.tall[open] { height: auto; } }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
-.dlg-head { display: flex; align-items: center; gap: 4px; padding: 14px 8px 6px 18px; }
+.dlg-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 14px 8px 6px 18px; }
 .dlg-head h3 { flex: 1; margin: 0; font-family: var(--display); font-weight: 800; font-size: 1.28rem; letter-spacing: -.02em; outline: none; min-width: 0; overflow-wrap: anywhere; }
 .dlg-head .icon-btn { color: var(--muted); }
-.dlg-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
-.dlg-actions { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+.dlg-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
+.dlg-actions { flex: none; display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
 .dlg-actions .btn { flex: 1 1 0; }
 /* Rezept-Blatt: drei Knöpfe – passen sie nicht in eine Zeile, rutscht „Auf die Liste“ in eine eigene */
 #recipeDlg .dlg-actions { flex-wrap: wrap; gap: 6px; }
@@ -436,8 +436,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 }
 #rCook { flex: 0 0 auto; padding-inline: 12px; }
 .cook-workspace {
-  display: grid; align-content: start; gap: clamp(16px, 3vw, 36px);
-  width: 100%; max-width: 1180px; margin: 0 auto; flex: 1; min-height: 0;
+  display: grid; grid-auto-rows: max-content; align-content: start; gap: clamp(16px, 3vw, 36px);
+  width: 100%; max-width: 1180px; margin: 0 auto; flex: 1 1 auto; min-height: 0;
   overflow-y: auto; overscroll-behavior: contain; padding: clamp(16px, 3vw, 40px);
 }
 .cook-sidebar { min-width: 0; }
@@ -461,7 +461,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 #cookStepTitle { font: 700 clamp(1.4rem, 3vw, 2.5rem)/1.35 var(--display); margin: clamp(16px, 4vw, 48px) 0 12px; overflow-wrap: anywhere; }
 #cookStepTitle:focus { outline: none; }
 .cook-controls {
-  display: flex; justify-content: center; gap: 8px; border-top: 1px solid var(--line); background: var(--surface);
+  flex: none; display: flex; justify-content: center; gap: 8px; border-top: 1px solid var(--line); background: var(--surface);
   padding: 12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .cook-controls .btn { flex: 1; max-width: 200px; min-height: 48px; }

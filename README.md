@@ -173,6 +173,8 @@ ReelMeal searches Picnic for matching products and chooses the pack size that co
 
 Use **Sync now** to refresh product matches and restore planned quantities after changes made directly in Picnic.
 
+Picnic requests are sequential, with at least 1.5 seconds between operations; cart changes add or remove one pack at a time. Failed syncs are retried no sooner than one minute later. After three consecutive failed syncs, automatic sync stays paused (including across server restarts and reconnects to the same account). A successful **Sync now** clears the pause and resumes automatic sync if enabled. Manual sync also works when automatic sync is switched off. HTTP 429 pauses enabled automatic sync immediately; ReelMeal respects the server's `Retry-After` header (at least one minute, or five minutes if absent). For errors, use **Copy error report** in Picnic settings and share it with support. The report and server logs contain operation, error type, HTTP status when available, and other diagnostic metadata, not passwords, tokens or response bodies.
+
 For a local Node install, use Python 3.13 or later:
 
 ```sh

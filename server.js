@@ -1464,8 +1464,8 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req, 5000);
         try { return json(res, 200, await picnic.action(body || {})); }
         catch (error) {
-          const known = ['unavailable', 'remote', 'invalid', 'auth', 'invalidCode', 'disabled', 'disconnectFirst', 'packageConflict'];
-          return json(res, 400, { error: known.includes(error.code) ? error.code : 'storage' });
+          const known = ['unavailable', 'remote', 'rateLimited', 'invalid', 'auth', 'invalidCode', 'disabled', 'disconnectFirst', 'packageConflict'];
+          return json(res, 400, { error: known.includes(error.code) ? error.code : 'storage', diagnostic: error.diagnostic });
         }
       }
     }
