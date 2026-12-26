@@ -174,6 +174,8 @@ export function showRecipe(r, from) {
   setCookMode(false);
   $('#rTransBox').hidden = !r.video?.transcript;
   $('#rTrans').textContent = r.video?.transcript || '';
+  $('#rRescan').hidden = week || !/^https?:\/\//i.test(s?.url || '');
+  $('#rRescan').disabled = false;
   // Merken / Löschen
   $('#rSaveRow').hidden = !(from.kind === 'import' || from.kind === 'mealie');
   $('#rSave').checked = from.kind === 'import';
@@ -190,6 +192,24 @@ export function showRecipe(r, from) {
   $('#recipeDlg .dlg-body').scrollTop = 0;
   if (from.cook && steps.length) setCookMode(true);
 }
+
+$('#rRescan').addEventListener('click', async () => {
+  const current = cur, button = $('#rRescan');
+  if (!current || button.hidden || button.disabled) return;
+  button.disabled = true;
+  rMsg('');
+  try {
+    const queued = await queue.enqueue(current.r.source || current.from.source, {
+      open: true,
+      rescan: true,
+      onReport: (message, error) => { if (cur === current && dlg.open) rMsg(esc(message), error); }
+    });
+    if (queued && cur === current && dlg.open) {
+      dlg.close();
+      go('recipes');
+    }
+  } finally { if (cur === current) button.disabled = false; }
+});
 
 // A viewport-sized recipe view also works in installed apps and browsers without the Fullscreen API.
 let cookIndex = 0;
@@ -530,7 +550,7 @@ export async function openRecipeRef(ref, servings, opts = {}) {
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Rezept wird geladen …');
   $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
-  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
+  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rRescan').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
   $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Wird geladen …')}`);
   if (!dlg.open) dlg.showModal();
@@ -547,7 +567,7 @@ export async function showPlanIngredients(dates) {
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Zutaten für den Plan');
   $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
-  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
+  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rRescan').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
   $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Zutaten werden zusammengestellt …')}`);
   if (!dlg.open) dlg.showModal();

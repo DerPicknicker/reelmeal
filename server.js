@@ -27,6 +27,10 @@ const OLLAMA_URL = (process.env.OLLAMA_URL || '').replace(/\/+$/, '');
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3.5:4b';
 const WHISPER_URL = (process.env.WHISPER_URL || '').replace(/\/+$/, '');          // CPU
 const WHISPER_GPU_URL = (process.env.WHISPER_GPU_URL || '').replace(/\/+$/, '');  // GPU (optional)
+const STT_PROVIDER = process.env.STT_PROVIDER || 'whisper';
+if (!['whisper', 'openai'].includes(STT_PROVIDER)) throw new Error('STT_PROVIDER muss whisper oder openai sein.');
+const OPENAI_STT_MODEL = process.env.OPENAI_STT_MODEL || 'gpt-transcribe';
+const OPENAI_STT_MAX_BYTES = 25_000_000;
 const RECIPES_FILE = path.join(DATA_DIR, 'recipes.json');
 const PUSH_FILE = path.join(DATA_DIR, 'push.json');
 const PUSH_DELAY = Number(process.env.PUSH_DELAY_SECONDS || 30) * 1000;
@@ -69,6 +73,14 @@ async function saveAI() {
 }
 const envKeyOf = p => (PROVIDERS[p].envKey && process.env[PROVIDERS[p].envKey]) || '';
 const keyOf = p => aiCfg.keys[p] || envKeyOf(p);
+const sttAvailable = () => STT_PROVIDER === 'openai' ? !!keyOf('openai') : !!(WHISPER_URL || WHISPER_GPU_URL);
+function requireTranscription() {
+  if (sttAvailable()) return;
+  const message = STT_PROVIDER === 'openai'
+    ? 'Für die Spracherkennung wird ein OpenAI-API-Key benötigt (Mehr → KI-Anbindung).'
+    : 'Keine Spracherkennung eingerichtet (WHISPER_URL).';
+  throw Object.assign(new Error(message), { status: 503 });
+}
 // DeepSeek hat deepseek-chat/-reasoner am 2026-07-24 abgeschaltet; gespeicherte alte Namen auf das Nachfolgemodell lenken
 const LEGACY_MODELS = { 'deepseek-chat': 'deepseek-flash', 'deepseek-reasoner': 'deepseek-flash' };
 const modelOf = p => { const m = aiCfg.models[p] || PROVIDERS[p].model; return LEGACY_MODELS[m] || m; };
@@ -637,7 +649,7 @@ async function importFromImage(dataUrl) {
 }
 
 // ---------- Rezept aus Kurzvideo (YouTube Shorts, Instagram Reels, TikTok) ----------
-// yt-dlp lädt nur die Tonspur (bzw. das kleinste Video), Whisper verschriftet, die KI macht aus
+// yt-dlp lädt nur die Tonspur (bzw. das kleinste Video), die Spracherkennung verschriftet, die KI macht aus
 // Beschreibung + Mitschrift Zutaten und Zubereitung.
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp';
 const COOKIES_FILE = path.join(DATA_DIR, 'cookies.txt'); // optional, z. B. für Instagram (Netscape-Format)
@@ -708,7 +720,7 @@ const FRAME_SCHEMA = {
 };
 const FRAME_SYSTEM = 'You match cooking video stills to recipe steps. Pick at most four distinct images, with at most one image per step. Match observable preparation actions or results. Skip titles, faces, ads, duplicate views and steps without a clear match. Use the supplied step and image numbers.';
 
-function frameCommand(args, timeout = 12000) {
+function runFfmpeg(args, timeout = 12000) {
   return new Promise((resolve, reject) => execFile(FFMPEG, args, { timeout, maxBuffer: 128_000 }, error =>
     error ? reject(error) : resolve()));
 }
@@ -727,7 +739,7 @@ async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
   let duration = Number(info.duration);
   if (!Number.isFinite(duration) || duration <= 0) duration = await probeDuration(file);
   if (Number.isFinite(duration) && (duration < 2 || duration > VIDEO_MAX_S)) return [];
-  await frameCommand(['-version'], 3000);
+  await runFfmpeg(['-version'], 3000);
   progress('Bilder für die Kochschritte werden ausgewählt …');
   let visual = file;
   if (!info.vcodec || info.vcodec === 'none') {
@@ -748,7 +760,7 @@ async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
     const time = Math.round(duration * (index + 0.5) / 8 * 10) / 10;
     const dest = path.join(dir, `still-${index}.jpg`);
     try {
-      await frameCommand(['-nostdin', '-v', 'error', '-ss', String(time), '-i', visual,
+      await runFfmpeg(['-nostdin', '-v', 'error', '-ss', String(time), '-i', visual,
         '-map', '0:v:0', '-frames:v', '1', '-vf', "scale=w='min(iw,480)':h='min(ih,480)':force_original_aspect_ratio=decrease",
         '-threads', '1', '-q:v', '4', dest]);
       const bytes = await fs.readFile(dest);
@@ -816,7 +828,7 @@ function startImportJob(url) {
 }
 async function loadVideo(url, progress = () => {}) {
   progress('Video wird geladen …');
-  if (!WHISPER_URL && !WHISPER_GPU_URL) throw Object.assign(new Error('Für Videos wird die Spracherkennung (Whisper) benötigt.'), { status: 503 });
+  requireTranscription();
   const t0 = Date.now();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'video-'));
   try {
@@ -829,21 +841,22 @@ async function loadVideo(url, progress = () => {}) {
     try { file = (await ytdlp([...args, '--', url], 180000)).trim().split('\n').pop(); }
     catch (e) { throw Object.assign(new Error(videoError(e)), { status: 422 }); }
     const info = JSON.parse(await fs.readFile(path.join(dir, 'v.info.json'), 'utf8').catch(() => '{}'));
-    if (!file || !(await fs.access(file).then(() => true, () => false))) {
+    const media = file && await fs.stat(file).catch(() => null);
+    if (!media?.isFile()) {
       throw Object.assign(new Error(`Das Video ist zu lang (max. ${Math.round(VIDEO_MAX_S / 60)} min) oder konnte nicht geladen werden.`), { status: 422 });
     }
     const img = photo(pickThumb(info), { portrait: isPortraitVideo(info) }); // läuft parallel
-    const audio = await fs.readFile(file);
     const ext = path.extname(file).slice(1).toLowerCase();
     const loadMs = Date.now() - t0;
     progress('Ton wird verschriftet …');
-    // Ohne Tonspur (nur Musik-/Bildclip) scheitert Whisper – dann zählt nur die Beschreibung
-    const stt = await transcribe(audio, ext === 'webm' ? 'audio/webm' : ext === 'ogg' || ext === 'opus' ? 'audio/ogg' : 'audio/mp4', { long: true })
-      .catch(e => { if (e.status === 503) throw e; console.error('Video-Mitschrift fehlgeschlagen:', e.message); return { text: '', device: 'keine', why: e.message, ms: 0 }; });
+    const stt = STT_PROVIDER === 'openai'
+      ? await transcribeCloudVideo(file, dir)
+      : await transcribe(await fs.readFile(file), ext === 'webm' ? 'audio/webm' : ext === 'ogg' || ext === 'opus' ? 'audio/ogg' : 'audio/mp4', { long: true })
+        .catch(e => { if (e.status === 503) throw e; console.error('Video-Mitschrift fehlgeschlagen:', e.message); return { text: '', device: 'keine', why: e.message, ms: 0 }; });
     const title = clean(info.title || info.fulltitle, 300), description = String(info.description || '').slice(0, 8000);
     const uploader = clean(info.uploader || info.channel || info.uploader_id, 100);
-    console.log(`Video: ${info.extractor_key || '?'} ${Math.round(info.duration || 0)} s, ${Math.round(audio.length / 1024)} KB, geladen in ${loadMs} ms, ` +
-      `Whisper ${stt.device} ${stt.ms} ms, ${stt.text.length} Zeichen`);
+    console.log(`Video: ${info.extractor_key || '?'} ${Math.round(info.duration || 0)} s, ${Math.round(media.size / 1024)} KB, geladen in ${loadMs} ms, ` +
+      `Mitschrift (${STT_PROVIDER}, ${stt.device}): ${stt.ms} ms, ${stt.text.length} Zeichen`);
     const video = { title, uploader, duration: info.duration || null, transcript: stt.text, device: stt.device, why: stt.why, ms: Date.now() - t0 };
 
     let r, modelCalories;
@@ -905,7 +918,61 @@ Füllwörter, Begrüßungen und Kommentare ignorieren. Korrekturen beachten ("dr
 Offensichtliche Erkennungsfehler sinnvoll korrigieren. Nichts erfinden, was nicht genannt wurde.
 tab: "haushalt" für Drogerie, Putzmittel, Haushaltswaren und Pfand, sonst "lebensmittel".`;
 
-// Aufnahme → Text mit lokalem Whisper (whisper-asr-webservice); das Audio verlässt den Server nicht
+// Aufnahme → Text mit OpenAI oder lokalem Whisper (whisper-asr-webservice)
+async function transcribeCloudVideo(file, dir) {
+  const hasAudio = await new Promise((resolve, reject) => execFile(FFPROBE, [
+    '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0', file
+  ], { timeout: 5000, maxBuffer: 64_000 }, (error, stdout) =>
+    error ? reject(new Error('Die Tonspur konnte nicht gelesen werden.')) : resolve(!!stdout.trim())));
+  if (!hasAudio) return { text: '', device: 'keine', ms: 0 };
+
+  // Mono-MP3 hält den Upload selbst bei längeren Clips klein und enthält nur die Tonspur.
+  const audioFile = path.join(dir, 'transcription.mp3');
+  await runFfmpeg(['-nostdin', '-v', 'error', '-i', file, '-map', '0:a:0', '-ac', '1',
+    '-ar', '16000', '-b:a', '48k', '-fs', String(OPENAI_STT_MAX_BYTES), audioFile], 120000)
+    .catch(() => { throw new Error('Die Tonspur konnte nicht gelesen werden.'); });
+  const audio = await fs.readFile(audioFile);
+  // ffmpeg kann beim Dateilimit an einer Paketgrenze stoppen.
+  if (audio.length >= OPENAI_STT_MAX_BYTES - 64_000) {
+    throw Object.assign(new Error('Die Tonspur ist zu groß für OpenAI.'), { status: 413 });
+  }
+  return transcribe(audio, 'audio/mpeg', { long: true });
+}
+
+async function transcribeOpenAI(audio, type, opt) {
+  const t0 = Date.now();
+  const mime = type.split(';', 1)[0].trim().toLowerCase() || 'audio/webm';
+  const ext = ({
+    'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a',
+    'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3', 'audio/flac': 'flac',
+    'video/webm': 'webm', 'video/mp4': 'mp4', 'application/ogg': 'ogg'
+  })[mime];
+  if (!ext) throw Object.assign(new Error('Dieses Audioformat wird für die Spracherkennung nicht unterstützt.'), { status: 415 });
+  const form = new FormData();
+  form.append('file', new Blob([audio], { type: mime }), 'aufnahme.' + ext);
+  form.append('model', OPENAI_STT_MODEL);
+
+  let res, body;
+  try {
+    res = await fetch(`${PROVIDERS.openai.url}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${keyOf('openai')}` },
+      body: form,
+      signal: AbortSignal.timeout(opt.long ? 300000 : 120000)
+    });
+    body = await res.json().catch(e => { if (e.name !== 'SyntaxError') throw e; });
+  } catch (e) {
+    throw new Error(e.name === 'TimeoutError' ? 'Die Spracherkennung hat zu lange gebraucht.' : 'Spracherkennung (OpenAI) nicht erreichbar.');
+  }
+  if (!res.ok) {
+    if (res.status === 401) throw new Error('OpenAI: API-Key ungültig.');
+    if (res.status === 429) throw new Error('OpenAI ist ausgelastet oder das Limit ist erreicht.');
+    throw new Error(`OpenAI-Spracherkennung fehlgeschlagen (${res.status}).`);
+  }
+  if (typeof body?.text !== 'string') throw new Error('OpenAI hat keine gültige Mitschrift geliefert.');
+  return { text: clean(body.text, opt.long ? 30000 : 2000), device: 'cloud', ms: Date.now() - t0 };
+}
+
 const WHISPER_JUNK = /^(untertitel|vielen dank fürs? zu(schauen|hören)|copyright|swr|zdf|ard\b|musik)/i; // typische Halluzinationen bei Stille
 // GPU frei? nvidia-smi (von der NVIDIA-Runtime in den Container eingebunden). null = unbekannt
 const GPU_BUSY_UTIL = Number(process.env.GPU_BUSY_UTIL || 40);       // % Auslastung, ab der die GPU als belegt gilt
@@ -960,11 +1027,12 @@ async function asr(base, audio, type, timeoutMs, opt = {}) {
 // GPU, wenn frei – sonst (oder wenn die GPU scheitert) CPU
 // opt.long: Video statt Sprachnachricht – längere Zeitlimits, Sprache automatisch, kein Einkaufs-Vokabular
 async function transcribe(audio, type, opt = {}) {
+  requireTranscription();
+  if (audio.length < 1000) throw Object.assign(new Error('Aufnahme ist leer.'), { status: 400 });
+  if (STT_PROVIDER === 'openai') return transcribeOpenAI(audio, type, opt);
   const asrOpt = opt.long ? { language: null, prompt: false, maxLen: 30000 } : { language: opt.language || 'de' };
   const gpuTimeout = opt.long ? 300000 : WHISPER_URL ? 60000 : 120000;
   const cpuTimeout = opt.long ? Number(process.env.WHISPER_VIDEO_TIMEOUT_MS || 900000) : Number(process.env.WHISPER_TIMEOUT_MS || 120000);
-  if (!WHISPER_URL && !WHISPER_GPU_URL) throw Object.assign(new Error('Keine Spracherkennung eingerichtet (WHISPER_URL).'), { status: 503 });
-  if (audio.length < 1000) throw Object.assign(new Error('Aufnahme ist leer.'), { status: 400 });
   const t0 = Date.now();
   let why = 'keine GPU eingerichtet';
   if (WHISPER_GPU_URL) {
@@ -1302,6 +1370,7 @@ function aiStatus() {
   const active = aiConfig();
   return {
     choice: aiCfg.provider, active: active?.provider || null, label: aiLabel(active),
+    stt: sttAvailable(), sttCloud: STT_PROVIDER === 'openai',
     ollama: OLLAMA_URL ? { model: OLLAMA_MODEL } : null,
     providers: Object.fromEntries(CLOUD.map(p => {
       const k = keyOf(p);
@@ -1368,7 +1437,13 @@ const EN_MSG = [
   [/^Bis zu 20 gültige HTTP- oder HTTPS-Links eingeben\.$/, 'Enter up to 20 valid HTTP or HTTPS links.'], [/^Video wird geladen …$/, 'Loading video …'],
   [/^Bilder für die Kochschritte werden ausgewählt …$/, 'Selecting images for the cooking steps …'],
   [/^Ton wird verschriftet …$/, 'Transcribing audio …'], [/^KI liest das Rezept \((.*)\) …$/, 'AI is reading the recipe ($1) …'],
-  [/^Für Videos wird die Spracherkennung \(Whisper\) benötigt\.$/, 'Videos need speech recognition (Whisper).'],
+  [/^Für die Spracherkennung wird ein OpenAI-API-Key benötigt.*$/, 'Speech recognition needs an OpenAI API key (More → AI provider).'],
+  [/^Die Tonspur konnte nicht gelesen werden\.$/, 'Could not read the audio track.'],
+  [/^Die Tonspur ist zu groß für OpenAI\.$/, 'The audio track is too large for OpenAI.'],
+  [/^Dieses Audioformat wird für die Spracherkennung nicht unterstützt\.$/, 'This audio format is unsupported for transcription.'],
+  [/^Spracherkennung \(OpenAI\) nicht erreichbar\.$/, 'Speech recognition (OpenAI) not reachable.'],
+  [/^OpenAI-Spracherkennung fehlgeschlagen \((\d+)\)\.$/, 'OpenAI transcription failed ($1).'],
+  [/^OpenAI hat keine gültige Mitschrift geliefert\.$/, 'OpenAI returned an invalid transcript.'],
   [/^Das Video ist zu lang \(max\. (\d+) min\) oder konnte nicht geladen werden\.$/, 'The video is too long (max. $1 min) or could not be loaded.'],
   [/^Im Video-Text steht keine Zutatenliste.*$/, 'The video text has no ingredient list – an AI provider is needed to read what is said (More → AI provider).'],
   [/^Video-Import ist nicht installiert.*$/, 'Video import is not installed (yt-dlp missing).'],
@@ -1455,7 +1530,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': IMG_TYPES[ext], 'cache-control': 'public, max-age=604800', 'x-content-type-options': 'nosniff' });
       return res.end(buf);
     }
-    if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, { ...viewFor(viewerOf(req)), groups: GROUPS, ai: !!aiConfig(), mealie: !!mealieUrl(), stt: !!(WHISPER_URL || WHISPER_GPU_URL) });
+    if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, { ...viewFor(viewerOf(req)), groups: GROUPS, ai: !!aiConfig(), mealie: !!mealieUrl(), stt: sttAvailable(), sttCloud: STT_PROVIDER === 'openai' });
     if (url.pathname === '/api/picnic') {
       if (req.method === 'GET') return json(res, 200, picnic.status());
       if (req.method === 'POST') {
@@ -1644,4 +1719,6 @@ backup('start').catch(e => console.error('Sicherung fehlgeschlagen:', e.message)
 setInterval(() => backup().catch(e => console.error('Sicherung fehlgeschlagen:', e.message)), 3600 * 1000).unref();
 setTimeout(() => backfillPhotos().catch(e => console.error('Fotos nachladen:', e.message)).then(cleanImages), 20000).unref();
 setInterval(() => cleanImages().catch(() => {}), 24 * 3600 * 1000).unref();
-server.listen(PORT, () => console.log(`ReelMeal läuft auf Port ${PORT} (KI: ${aiLabel() || 'aus'}, Mealie: ${mealieUrl() || 'aus'}, Whisper: ${[WHISPER_GPU_URL && 'GPU ' + WHISPER_GPU_URL, WHISPER_URL && 'CPU ' + WHISPER_URL].filter(Boolean).join(' / ') || 'aus'})`));
+const sttLabel = STT_PROVIDER === 'openai' ? `OpenAI (${OPENAI_STT_MODEL})`
+  : ['Whisper', WHISPER_GPU_URL && 'GPU', WHISPER_URL && 'CPU'].filter(Boolean).join(' ');
+server.listen(PORT, () => console.log(`ReelMeal läuft auf Port ${PORT} (KI: ${aiLabel() || 'aus'}, Mealie: ${mealieUrl() || 'aus'}, Spracherkennung: ${sttAvailable() ? sttLabel : 'aus'})`));

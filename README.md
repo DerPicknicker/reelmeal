@@ -112,6 +112,25 @@ Anyone who can reach the app can switch providers but cannot read a key.
 - DeepSeek cannot read images (no screenshot import) and does not reliably follow the JSON schema.
 - With a cloud provider, voice input is also split into items by the AI.
 
+### Cloud transcription and analysis
+
+From a checkout of this repository, put `OPENAI_API_KEY` in `.env` or enter it under **More → AI provider → OpenAI**.
+Choose OpenAI for analysis to use the same key for the whole workflow. You can also choose Claude or DeepSeek for analysis
+and keep the OpenAI key for transcription.
+
+```sh
+docker compose -f docker-compose.cloud.yml up -d --build
+```
+
+Open `http://localhost:8090`. The app downloads and prepares the audio, sends it to OpenAI for transcription, and sends
+the transcript and video description to the selected cloud AI for analysis. ReelMeal returns the recipe and transcript
+in the existing import preview. Microphone recordings also use OpenAI, with a shopping-list preview after analysis.
+The Compose file starts one ReelMeal service and uses the existing `./data` directory. If you are switching from the
+standard Compose setup in the same project, add `--remove-orphans` to stop and remove its Whisper containers.
+
+`gpt-transcribe` is the default transcription model. Set `OPENAI_STT_MODEL` in `.env` to override it.
+To enable cloud transcription on a regular installation, set `STT_PROVIDER=openai` and configure the OpenAI key.
+
 ### Recipes from Reels and Shorts
 
 The link field also accepts **Instagram Reels, YouTube Shorts and videos, and TikTok**. Videos can be up to 15 minutes long (`VIDEO_MAX_SECONDS`).
@@ -119,7 +138,7 @@ On Android it is even simpler: the installed app appears as "ReelMeal" in the sh
 
 1. [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads only the audio track plus the title and description.
    It lives at `/opt/yt-dlp` in the image and updates itself on start and once a day; `YTDLP_AUTO_UPDATE=off` disables that.
-2. Whisper transcribes the audio, on GPU or CPU as for voice input, with automatic language detection.
+2. Whisper or OpenAI transcribes the audio with automatic language detection.
 3. The AI turns the description and transcript into ingredients (with quantities where they are mentioned) and steps.
    Without AI, only ingredient lines from the description such as `200 g Mehl` are used.
 
@@ -127,6 +146,7 @@ On Android it is even simpler: the installed app appears as "ReelMeal" in the sh
 - This takes 30 s to 2 min depending on video length and GPU.
 - It runs as a background job, so reverse-proxy timeouts are not a problem, and the app shows the progress.
 - When it is done the recipe sheet opens. "Save to my recipes" also keeps the steps.
+- **Re-scan recipe** runs the import again from the recipe's source link and presents a new preview for review.
 
 Instagram serves some Reels only to logged-in users. In that case, put a `cookies.txt` into `data/cookies.txt`:
 - Netscape format, e.g. exported with the "Get cookies.txt LOCALLY" browser extension.
@@ -238,8 +258,9 @@ VAPID keys and subscriptions are stored in `data/push.json`.
 ## Voice input
 
 🎤 next to the input line: speak ("zwei Liter Milch, 500 Gramm Hack und Spülmittel"), then tap again to stop (max. 60 s).
-The recording goes to your own server and is transcribed there with
-[whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice) (faster-whisper). Nothing is sent to Google or similar services.
+With the standard setup, the recording goes to your server for transcription with
+[whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice) (faster-whisper).
+With cloud transcription enabled, ReelMeal sends the recording to OpenAI.
 
 - **GPU** (`reelmeal-whisper-gpu`, `large-v3-turbo`, int8, ~1.2 GB VRAM, ~1.5 s): used when the GPU is free.
   The model is unloaded from VRAM after 5 minutes without use.
@@ -256,7 +277,7 @@ The server then splits the text into items using rules, or the AI when a cloud p
 - groceries vs. household, and the aisle.
 
 Nothing goes onto the list unasked: you first review, correct and deselect in the preview.
-Without `WHISPER_URL` there is only the text field.
+The microphone button is available when a transcription provider is configured.
 
 ## Meal plan
 

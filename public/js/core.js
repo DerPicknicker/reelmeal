@@ -57,7 +57,7 @@ export const queued = () => queue.length;
 
 const oldTab = store.get('tab', 'lebensmittel');     // vor dem Redesign: ein Tab für alles
 export const app = {
-  ai: false, stt: store.get('stt', false), mealie: false, connected: false, shopping: false,
+  ai: false, stt: store.get('stt', false), sttCloud: store.get('sttCloud', false), mealie: false, connected: false, shopping: false,
   view: store.get('view', oldTab === 'plan' ? 'plan' : 'list'),
   list: store.get('list', oldTab === 'haushalt' ? 'haushalt' : 'lebensmittel'),  // lebensmittel | haushalt | sonstiges
   market: store.get('market', ''),
@@ -161,11 +161,18 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('online', flush);
 
+export function updateSttStatus({ stt, sttCloud }) {
+  app.stt = !!stt;
+  app.sttCloud = !!sttCloud;
+  store.set('stt', app.stt);
+  store.set('sttCloud', app.sttCloud);
+}
+
 // Startet Sync; das Promise erfüllt sich, wenn der erste Serverstand da ist (oder offline)
 export function startSync() {
   recompute();
   const first = fetch('/api/state', { headers: auth }).then(r => r.json()).then(s => {
-    app.ai = !!s.ai; app.stt = !!s.stt; app.mealie = !!s.mealie; store.set('stt', app.stt);
+    app.ai = !!s.ai; app.mealie = !!s.mealie; updateSttStatus(s);
     setServer(s);
   }).catch(() => {});
   connect();
