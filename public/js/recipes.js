@@ -151,7 +151,7 @@ export function showRecipe(r, from) {
     servings: base ? (from.servings || base) : null,
     mult: 1, // ohne Portionsangabe im Rezept: Faktor (×½ … ×10)
     sel: r.items.map(it => !it.pantry && !(it.onList ?? onListNow(it.name))),
-    done: restoreDone(from)
+    done: restoreDone(from, r.steps?.length || 0)
   };
   $('#rTitle').textContent = r.title || t('Rezept');
   const img = $('#rImg');
@@ -177,11 +177,8 @@ export function showRecipe(r, from) {
   const steps = r.steps || [];
   $('#rStepsBox').hidden = !steps.length;
   $('#rStepsN').textContent = steps.length ? t('({n} Schritte)', { n: steps.length }) : '';
-  // Kochansicht (z. B. Küchen-Display): Zubereitung gleich unter den Portionen und aufgeklappt
-  const cook = !!from.cook && steps.length > 0;
-  dlg.classList.toggle('cook', cook);
-  if (cook) $('#rServRow').after($('#rStepsBox')); else $('#rItemsHint').after($('#rStepsBox'));
-  $('#rStepsBox').open = cook;
+  $('#rStepsBox').open = false;
+  setCookMode(false);
   $('#rTransBox').hidden = !r.video?.transcript;
   $('#rTrans').textContent = r.video?.transcript || '';
   // Merken / Löschen
@@ -198,7 +195,69 @@ export function showRecipe(r, from) {
   if (!dlg.open) dlg.showModal();
   $('#rTitle').focus();
   $('#recipeDlg .dlg-body').scrollTop = 0;
+  if (from.cook && steps.length) setCookMode(true);
 }
+
+// A viewport-sized recipe view also works in installed apps and browsers without the Fullscreen API.
+let cookIndex = 0;
+function setCookMode(active) {
+  dlg.classList.toggle('cook', active);
+  $('#cookWorkspace').hidden = $('#cookControls').hidden = !active;
+  $('#rCook').hidden = !cur?.r.steps?.length;
+  $('#rCook').lastChild.textContent = t(active ? 'Vollbild verlassen' : 'Vollbild kochen');
+  if (!active && cur) $('#rDelete').hidden = cur.from.kind !== 'saved';
+  if (!active) return;
+  $('#rDelete').hidden = true;
+  const first = cur.r.steps.findIndex((_, i) => !cur.done.has(i));
+  cookIndex = first < 0 ? 0 : first;
+  const photo = $('#cookImage');
+  photo.hidden = !cur.r.image;
+  if (cur.r.image) photo.src = cur.r.image; else photo.removeAttribute('src');
+  $('#cookIngredients').open = matchMedia('(min-width: 760px)').matches;
+  $('#cookServings').textContent = cur.base ? t('{n} Portionen', { n: cur.servings }) : fmtMult(cur.mult);
+  $('#cookItems').innerHTML = cur.r.items.map(it =>
+    `<li><span>${esc(it.name)}</span><b>${esc(scaleNote(it.note, factor()))}</b></li>`).join('');
+  renderCookStep(true);
+}
+function renderCookStep(focus = false) {
+  const count = cur.r.steps.length, title = $('#cookStepTitle');
+  $('#cookProgress').textContent = t('Schritt {n} von {total}', { n: cookIndex + 1, total: count });
+  $('#cookCompleted').textContent = t('{n} von {total} erledigt', { n: cur.done.size, total: count });
+  $('#cookBar').max = count;
+  $('#cookBar').value = cur.done.size;
+  title.innerHTML = stepHtml(cur.r.steps[cookIndex], factor());
+  $('#cookBack').disabled = cookIndex === 0;
+  $('#cookNext').disabled = cookIndex === count - 1;
+  $('#cookDone').setAttribute('aria-pressed', cur.done.has(cookIndex));
+  if (focus) { title.focus({ preventScroll: true }); $('.cook-panel').scrollIntoView({ block: 'nearest' }); }
+}
+function moveCookStep(delta) {
+  const next = cookIndex + delta;
+  if (next < 0 || next >= cur.r.steps.length) return;
+  cookIndex = next;
+  renderCookStep(true);
+}
+$('#rCook').addEventListener('click', () => setCookMode(!dlg.classList.contains('cook')));
+$('#cookImage').addEventListener('error', e => { e.target.hidden = true; });
+$('#cookBack').addEventListener('click', () => moveCookStep(-1));
+$('#cookNext').addEventListener('click', () => moveCookStep(1));
+$('#cookDone').addEventListener('click', () => {
+  if (cur.done.has(cookIndex)) cur.done.delete(cookIndex); else cur.done.add(cookIndex);
+  saveDone();
+  renderSteps();
+  renderCookStep();
+});
+dlg.addEventListener('cancel', e => {
+  if (!dlg.classList.contains('cook')) return;
+  e.preventDefault();
+  setCookMode(false);
+  $('#rCook').focus();
+});
+dlg.addEventListener('keydown', e => {
+  if (!dlg.classList.contains('cook') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  moveCookStep(e.key === 'ArrowRight' ? 1 : -1);
+});
 
 $('#rImg').addEventListener('error', e => { e.target.hidden = true; });
 
@@ -244,9 +303,10 @@ dlg.addEventListener('click', e => {
 // ---------- Zubereitung: Schritte abhaken, Zutaten mit Menge je Schritt ----------
 // Erledigte Schritte merkt sich das Gerät pro Rezept für 12 Stunden (übersteht ein Neuladen beim Kochen).
 const refOf = from => (from.kind === 'saved' || from.kind === 'mealie') && from.id ? `${from.kind}/${from.id}` : null;
-function restoreDone(from) {
+function restoreDone(from, stepCount) {
   const c = store.get('cook', null), ref = refOf(from);
-  return new Set(ref && c && c.ref === ref && Date.now() - c.at < 12 * 3600e3 ? c.done : []);
+  return new Set(ref && c && c.ref === ref && Date.now() - c.at < 12 * 3600e3 && Array.isArray(c.done)
+    ? c.done.filter(n => Number.isInteger(n) && n >= 0 && n < stepCount) : []);
 }
 function saveDone() {
   const ref = refOf(cur.from);
@@ -341,7 +401,7 @@ function toggleStep(li) {
 $('#rSteps').addEventListener('click', e => { const li = e.target.closest('[data-step]'); if (li && cur) toggleStep(li); });
 $('#rSteps').addEventListener('keydown', e => {
   const li = e.target.closest('[data-step]');
-  if (li && cur && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleStep(li); li.focus(); }
+  if (li && cur && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const n = li.dataset.step; toggleStep(li); $(`#rSteps [data-step="${n}"]`)?.focus(); }
 });
 
 // Gemerkte Rezepte speichern (abgewählte Zutaten gelten künftig als Vorrat) – gibt die ID zurück.
@@ -448,6 +508,9 @@ $('#dayList').addEventListener('click', e => {
 // Rezept aus der Bibliothek oder dem Plan öffnen ("saved/id" bzw. "mealie/slug")
 export async function openRecipeRef(ref, servings, opts = {}) {
   const [kind, id] = ref.split('/');
+  cur = null;
+  setCookMode(false);
+  $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Rezept wird geladen …');
   $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
@@ -462,6 +525,9 @@ export async function openRecipeRef(ref, servings, opts = {}) {
 
 // Zutaten mehrerer geplanter Tage (vom Server zusammengerechnet)
 export async function showPlanIngredients(dates) {
+  cur = null;
+  setCookMode(false);
+  $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Zutaten für den Plan');
   $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
