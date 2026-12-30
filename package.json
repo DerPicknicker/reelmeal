@@ -9,6 +9,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.13.0",
     "jpeg-js": "0.4.4",
+    "pdfkit": "0.17.2",
     "web-push": "3.6.7"
   },
   "license": "AGPL-3.0-or-later",

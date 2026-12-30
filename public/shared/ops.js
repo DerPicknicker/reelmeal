@@ -1,6 +1,6 @@
 // Alle Änderungen an der Liste – identisch auf Server (verbindlich) und in der App (sofort/offline).
 import { GROUPS, DEFAULT_MARKETS, nameKey } from './groups.js';
-import { mergeNotes } from './qty.js';
+import { mergeNotes, parseNote } from './qty.js';
 
 export const clean = (s, max = 120) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const ID_RE = /^[\w-]{6,40}$/;
@@ -83,13 +83,15 @@ function run(s, op, { now, newId, viewer = null }) {
         if (!name) continue;
         const tab = validTab(raw.tab), group = validGroup(tab, raw.group), note = clean(raw.note, 200);
         const sub = validSub(s, tab, raw.sub, viewer);
+        const recipeLabels = raw.recipeList === true && tab === 'lebensmittel' ? parseNote(note).labels : null;
         // Steht schon offen auf derselben Liste → nur Menge ergänzen
         const same = s.items.find(i => !i.checked && i.tab === tab && (i.sub || '') === sub && vis(i) && nameKey(i.name) === nameKey(name));
         if (same) {
+          if (recipeLabels) same.recipeLabels = [...new Set([...(same.recipeLabels || parseNote(same.note).labels), ...recipeLabels])].slice(0, 60);
           same.note = clean(mergeNotes(same.note, note), 200);
         } else {
           const id = ID_RE.test(raw.id || '') && !s.items.some(i => i.id === raw.id) ? raw.id : newId();
-          s.items.push({ id, tab, group, name, note, checked: false, ...(sub ? { sub } : {}) });
+          s.items.push({ id, tab, group, name, note, checked: false, ...(recipeLabels ? { recipeLabels } : {}), ...(sub ? { sub } : {}) });
         }
         if (!sub || subOf(s, sub).shared) remember(s, { name, tab, group }, now, true); // Privates taucht nicht in Vorschlägen anderer auf
         n++;
@@ -136,6 +138,8 @@ function run(s, op, { now, newId, viewer = null }) {
         const tab = validTab(raw.tab), sub = validSub(s, tab, raw.sub, viewer);
         if (raw.sub && !sub) continue; // Unterliste gibt es nicht (mehr)
         const item = { id: raw.id, tab, group: validGroup(tab, raw.group), name: clean(raw.name), note: clean(raw.note, 200), checked: !!raw.checked, ...(sub ? { sub } : {}) };
+        if (tab === 'lebensmittel' && Array.isArray(raw.recipeLabels))
+          item.recipeLabels = raw.recipeLabels.slice(0, 60).map(label => clean(label, 120)).filter(Boolean);
         s.items.splice(Math.min(Number(raw.index) || 0, s.items.length), 0, item);
         n++;
       }

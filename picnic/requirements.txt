@@ -1,0 +1,1 @@
+python-picnic-api2 @ git+https://github.com/codesalatdev/python-picnic-api.git@9205a448c4d4641fdf6bd8c5ba04ccafd6fc07d1

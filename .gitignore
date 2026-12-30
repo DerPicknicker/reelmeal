@@ -3,3 +3,5 @@ data/
 .env
 hotpot-einkauf.html
 einkauf.html
+
+.venv-picnic/

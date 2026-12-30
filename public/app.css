@@ -478,3 +478,46 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .cook-controls .btn { flex: 1; max-width: 200px; min-height: 48px; }
 #cookDone[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); border-color: var(--accent); }
 @media (min-width: 760px) { .cook-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-content: start; } }
+#cookFrame { margin: 20px 0 0; }
+#cookFrame img { display: block; max-width: 100%; max-height: min(45dvh, 360px); border-radius: 12px; }
+#cookFrame figcaption { margin-top: 6px; color: var(--muted); font-size: .82rem; }
+#picnicSettings h3 { margin: 0 0 8px; font-size: 1rem; }
+#pcNeeded button, #pcMapped button, #pcAutoMatches button { width: 100%; justify-content: space-between; text-align: start; white-space: normal; }
+#pcMapped, #pcAutoMatches { margin-top: 8px; }
+#pcMapping label { min-width: 0; }
+#rCalConfidence { margin-inline-start: 8px; }
+#rCalConfidence, .r-cal-source { color: var(--muted); font-size: .82rem; }
+#rCalories p { margin: 6px 0 0; }
+#impForm label { font-weight: 700; }
+#impForm .hint { margin: 0; }
+#impForm textarea { width: 100%; }
+#impQueue h3 { margin: 0; font-size: 1.05rem; }
+#impQueueSummary { margin: 4px 0 8px; }
+#impQueueList { list-style: none; padding: 0; margin: 0; }
+#impQueueList li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.imp-info { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
+.imp-info small { display: block; color: var(--muted); }
+.imp-info .imp-error { color: var(--danger); }
+.imp-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+#pdfDlg[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(390px, 85dvh);
+  max-width: 460px;
+}
+#pdfDlg .dlg-head { padding: 14px 12px 8px 18px; }
+#pdfDlg .dlg-body { padding: 4px 18px 16px; }
+.pdf-paper {
+  display: flex; gap: 10px; align-items: baseline; margin: 0 0 12px; padding: 10px 12px;
+  border-radius: 10px; background: var(--surface-2); color: var(--text);
+}
+.pdf-paper span { color: var(--muted); font-size: .88rem; }
+.pdf-files { display: grid; gap: 6px; margin-top: 12px; }
+.pdf-files label { font-weight: 700; }
+.pdf-files input { width: 100%; color: var(--text); }
+.pdf-files input::file-selector-button {
+  margin-inline-end: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.pdf-files .hint { margin: 0; overflow-wrap: anywhere; }
+#pdfSelection:empty { display: none; }

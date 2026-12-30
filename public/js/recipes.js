@@ -2,8 +2,10 @@
 // Import, gemerkt, Mealie und die Zutaten aus dem Essensplan.
 import { GROUPS, classify, nameKey } from '../shared/groups.js';
 import { scaleNote, addLabel, parseNote } from '../shared/qty.js';
-import { $, $$, esc, rid, sleep, icon, app, state, commit, onEnter, toast, api, getJSON, go, isoDate, fmtDay, store, ask } from './core.js';
+import { $, $$, esc, rid, icon, app, state, commit, onEnter, toast, api, getJSON, go, isoDate, fmtDay, store, ask } from './core.js';
 import { t, LANG } from './i18n.js';
+import { setupRecipePDF } from './recipepdf.js';
+import { setupImportQueue } from './importqueue.js';
 import { openRecipeShare } from './recipe-share.js';
 
 // ---------- Bekannte Rezepte (zwischengespeichert) ----------
@@ -70,50 +72,42 @@ $('#recSearch').addEventListener('input', () => renderLibrary());
 $('#recList').addEventListener('click', e => { const b = e.target.closest('[data-rec]'); if (b) openRecipeRef(b.dataset.rec); });
 
 // ---------- Import ----------
-const VIDEO_RE = /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|facebook\.com|fb\.watch)\//i;
-const impMsg = (t, err) => { const m = $('#impMsg'); m.innerHTML = t || ''; m.className = 'msg' + (err ? ' err' : ''); };
-let importing = false;
-function impBusy(on, text) {
-  importing = on;
-  ['#impUrl', '#impGo', '#impShot'].forEach(s => { $(s).disabled = on; });
-  $('#impCard').classList.toggle('busy', on);
-  if (on) impMsg(`<span class="spinner"></span>${text}`);
-}
-export async function startImport(body) {
-  if (importing) return;
-  const video = body.url && VIDEO_RE.test(body.url);
-  impBusy(true, t(video ? 'Video wird geladen …' : body.image ? 'Foto wird gelesen …' : 'Rezept wird gelesen …'));
-  try {
-    let r = await api('/api/import', body);
-    // Videos laufen als Hintergrund-Job (kann Minuten dauern) – Stand abfragen; man kann derweil weiterarbeiten
-    while (r.job) {
-      const job = r.job;
-      await sleep(1500);
-      const j = await getJSON('/api/import/job/' + job);
-      if (j.done) { r = j.result; break; }
-      impBusy(true, `${esc(j.stage || t('Video wird verarbeitet …'))} <small>${j.s} s</small>`);
-    }
-    impBusy(false);
-    if (!r.items?.length) return impMsg(esc(r.video ? t('Im Video „{title}“ wurde kein Rezept erkannt – weder in der Beschreibung noch im Gesprochenen.', { title: r.video.title || '' }) : t('Keine Zutaten gefunden.')), true);
-    impMsg(''); $('#impUrl').value = '';
-    showRecipe(r, { kind: 'import', source: body.url || '' });
-  } catch (e) {
-    impBusy(false);
-    impMsg(navigator.onLine ? esc(e.message) : t('Offline – zum Importieren wird eine Verbindung gebraucht.'), true);
-  }
-}
-$('#impForm').addEventListener('submit', e => {
+const impMsg = (message, error = false) => {
+  const box = $('#impMsg');
+  box.textContent = message;
+  box.className = 'msg' + (error ? ' err' : '');
+};
+const queue = setupImportQueue({
+  review: (recipe, entry) => showRecipe(recipe, { kind: 'import', source: entry.url, queueId: entry.id }),
+  report: impMsg,
+  canAutoOpen: () => !document.querySelector('dialog[open]')
+});
+$('#impForm').addEventListener('submit', async e => {
   e.preventDefault();
-  let u = $('#impUrl').value.trim();
-  if (!u) return $('#impUrl').focus();
-  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-  startImport({ url: u });
+  const field = $('#impUrl'), text = field.value;
+  if (!text.trim()) { field.focus(); return; }
+  if (await queue.enqueue(text, { open: true }) && field.value === text) field.value = '';
 });
 $('#impShot').addEventListener('click', () => $('#impFile').click());
-$('#impFile').addEventListener('change', function () {
-  const file = this.files && this.files[0]; this.value = '';
+$('#impFile').addEventListener('change', async function () {
+  const file = this.files?.[0];
+  this.value = '';
   if (!file) return;
-  shrink(file).then(image => startImport({ image })).catch(() => impMsg(t('Bild konnte nicht geladen werden.'), true));
+  const button = $('#impShot');
+  button.disabled = true;
+  impMsg(t('Foto wird gelesen …'));
+  try {
+    const image = await shrink(file).catch(() => { throw new Error(t('Bild konnte nicht geladen werden.')); });
+    const result = await api('/api/import', { image });
+    if (!result.items?.length) throw new Error(t('Keine Zutaten gefunden.'));
+    impMsg('');
+    const open = () => showRecipe(result, { kind: 'import' });
+    const currentDialog = document.querySelector('dialog[open]');
+    if (currentDialog) currentDialog.addEventListener('close', open, { once: true });
+    else open();
+  } catch (error) {
+    impMsg(navigator.onLine ? error.message : t('Offline – zum Importieren wird eine Verbindung gebraucht.'), true);
+  } finally { button.disabled = false; }
 });
 function shrink(file) {
   return new Promise((resolve, reject) => {
@@ -132,8 +126,7 @@ function shrink(file) {
 }
 export function importSharedLink(link) {
   go('recipes');
-  $('#impUrl').value = link;
-  startImport({ url: link });
+  queue.enqueue(link, { open: true });
 }
 
 // ---------- Rezept-Blatt ----------
@@ -170,6 +163,7 @@ export function showRecipe(r, from) {
   $('#rMeta').innerHTML = meta.join('');
   $('#rMeta').hidden = !meta.length;
   $('#rIntro').innerHTML = r.intro || '';
+  $('#rCalories').open = false;
   $('#rServRow').hidden = week;
   $('#rServLabel').textContent = t(base ? 'Portionen' : 'Menge');
   $('#rServBase').textContent = base ? t('(Rezept für {n})', { n: base }) : t('(Portionen im Rezept unbekannt)');
@@ -193,6 +187,7 @@ export function showRecipe(r, from) {
   $('#rDelete').hidden = from.kind !== 'saved';
   $('#rShare').hidden = week || (!r.items?.length && !r.steps?.length);
   $('#rPlan').hidden = week;
+  $('#rPdf').hidden = week;
   $('#rItemsHint').hidden = week;
   rMsg('');
   renderIngredients();
@@ -232,6 +227,16 @@ function renderCookStep(focus = false) {
   const chips = stepChips(cur.r.steps[cookIndex], stepKeys());
   $('#cookStepIngs').innerHTML = chips;
   $('#cookStepIngs').hidden = !chips;
+  const frame = cur.r.frames?.find(frame => frame.step === cookIndex);
+  $('#cookFrame').hidden = !frame;
+  const image = $('#cookFrameImage');
+  if (frame) {
+    if (image.getAttribute('src') !== frame.image) image.src = frame.image;
+    const seconds = Math.floor(frame.time);
+    $('#cookFrameCaption').textContent = t('Videobild · {time}', {
+      time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    });
+  } else image.removeAttribute('src');
   $('#cookBack').disabled = cookIndex === 0;
   $('#cookNext').disabled = cookIndex === count - 1;
   $('#cookDone').setAttribute('aria-pressed', cur.done.has(cookIndex));
@@ -244,6 +249,7 @@ function moveCookStep(delta) {
   renderCookStep(true);
 }
 $('#rCook').addEventListener('click', () => setCookMode(!dlg.classList.contains('cook')));
+$('#cookFrameImage').addEventListener('error', () => { $('#cookFrame').hidden = true; });
 $('#cookImage').addEventListener('error', e => { e.target.hidden = true; });
 $('#cookBack').addEventListener('click', () => moveCookStep(-1));
 $('#cookNext').addEventListener('click', () => moveCookStep(1));
@@ -270,7 +276,43 @@ dlg.addEventListener('keydown', e => {
 $('#rImg').addEventListener('error', e => { e.target.hidden = true; });
 
 function factor() { return cur.base && cur.servings ? cur.servings / cur.base : cur.mult || 1; }
+setupRecipePDF(() => ({
+  title: cur.r.title || t('Rezept'),
+  image: cur.r.image,
+  servings: cur.servings,
+  scale: cur.mult,
+  items: cur.r.items.map(it => ({ name: it.name, note: scaleNote(it.note, factor()) || '' })),
+  steps: (cur.r.steps || []).map((_, index) => $(`#rSteps [data-step="${index}"] .st`).textContent)
+}));
 const fmtMult = m => '×' + (Math.floor(m) || '') + (m % 1 ? '½' : ''); // ×½, ×1, ×1½ …
+const calorieScope = {
+  serving: '{n} kcal pro Portion', recipe: '{n} kcal für das ganze Rezept',
+  '100g': '{n} kcal pro 100 g', unknown: '{n} kcal (Bezugsmenge unbekannt)'
+};
+const calorieConfidence = { high: 'Hoch', medium: 'Mittel', low: 'Niedrig' };
+const calorieSource = {
+  caption: 'Videobeschreibung', transcript: 'Video-Mitschrift', text: 'Rezepttext',
+  structured: 'Nährwertangabe der Rezeptseite', screenshot: 'Text im Screenshot'
+};
+const caloriesFormat = n => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
+function renderCalories() {
+  const cal = cur.r.calories;
+  const scope = calorieScope[cal?.scope], source = calorieSource[cal?.source];
+  const confidence = calorieConfidence[cal?.confidence];
+  $('#rCalories').hidden = !(cal && scope && source && confidence && Number.isFinite(cal.kcal));
+  if ($('#rCalories').hidden) return;
+  $('#rCalValue').textContent = t(scope, { n: caloriesFormat(cal.kcal) });
+  $('#rCalConfidence').textContent = t('Quellensicherheit: {level}', { level: t(confidence) });
+  const assessment = t(cal.method === 'model' ? 'KI-Bewertung' : 'Quellenangabe');
+  $('#rCalSource').textContent = `${t(source)} · ${assessment}`;
+  $('#rCalQuote').textContent = cal.quote;
+  const scaled = $('#rCalScaled');
+  const scaleTotal = cal.scope === 'recipe' && cur.base && cur.servings !== cur.base;
+  scaled.hidden = !scaleTotal;
+  if (scaleTotal) scaled.textContent = t('Umgerechnet auf {n} Portionen: {kcal} kcal', {
+    n: cur.servings, kcal: caloriesFormat(cal.kcal * factor())
+  });
+}
 function renderIngredients() {
   const f = factor();
   $('#rServ').textContent = cur.base ? cur.servings || '' : fmtMult(cur.mult);
@@ -283,6 +325,7 @@ function renderIngredients() {
   }).join('');
   updateAdd();
   renderSteps();
+  renderCalories();
 }
 function updateAdd() {
   const n = cur.sel.filter(Boolean).length;
@@ -422,11 +465,12 @@ async function saveRecipe() {
   const { r, from } = cur;
   const pantry = (it, n) => cur.sel[n] ? false : (it.onList ?? onListNow(it.name)) ? !!it.pantry : true;
   const res = await api('/api/recipes', {
-    title: r.title, servings: cur.base, steps: r.steps, image: r.image || undefined,
+    title: r.title, servings: cur.base, steps: r.steps, frames: r.frames, calories: r.calories || null, image: r.image || undefined,
     source: from.source || (r.source && !/^mealie:/.test(r.source) ? r.source : ''),
     items: r.items.map((it, n) => ({ name: it.name, note: it.note, group: it.group, pantry: pantry(it, n) }))
   });
   invalidateKnown();
+  if (from.queueId) queue.saved(from.queueId);
   return res.id;
 }
 const wantsSave = () => cur.from.kind === 'saved' || (!$('#rSaveRow').hidden && $('#rSave').checked);
@@ -439,7 +483,7 @@ $('#rAdd').addEventListener('click', () => {
   r.items.forEach((it, n) => {
     if (!cur.sel[n]) return;
     const group = GROUPS.lebensmittel.includes(it.group) && it.group !== 'Sonstiges' ? it.group : classify(it.name, state.history) || 'Sonstiges';
-    items.push({ id: rid(), name: state.history[nameKey(it.name)]?.name || it.name, tab: 'lebensmittel', group, note: week ? it.note : addLabel(scaleNote(it.note, f), label) });
+    items.push({ id: rid(), name: state.history[nameKey(it.name)]?.name || it.name, tab: 'lebensmittel', group, recipeList: true, note: week ? it.note : addLabel(scaleNote(it.note, f), label) });
   });
   if (!items.length) return;
   if (!week && r.title && wantsSave()) saveRecipe().catch(() => {});
@@ -524,9 +568,9 @@ export async function openRecipeRef(ref, servings, opts = {}) {
   setCookMode(false);
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Rezept wird geladen …');
-  $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
+  $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
-  $('#rAdd').disabled = true; $('#rPlan').hidden = true;
+  $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Wird geladen …')}`);
   if (!dlg.open) dlg.showModal();
   try {
@@ -541,9 +585,9 @@ export async function showPlanIngredients(dates) {
   setCookMode(false);
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Zutaten für den Plan');
-  $('#rMeta').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
+  $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
-  $('#rAdd').disabled = true; $('#rPlan').hidden = true;
+  $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Zutaten werden zusammengestellt …')}`);
   if (!dlg.open) dlg.showModal();
   try {

@@ -4,3 +4,6 @@
 !server.js
 !seed.json
 !public/
+!picnic/
+!recipe-calories.js
+!recipe-pdf.js
