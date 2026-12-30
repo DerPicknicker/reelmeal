@@ -1,11 +1,27 @@
 // Rezept als PDF: ein kleines, eigenständiges PDF (A4, Helvetica) ohne zusätzliche Bibliothek.
-// Das Foto wird im Browser auf 16:9 beschnitten und als JPEG eingebettet; Text in WinAnsi (ä ö ü ß € …).
-import { t } from './i18n.js';
+// Das Foto wird im Browser als JPEG eingebettet; Text in WinAnsi (ä ö ü ß € …).
+import { LANG, t } from './i18n.js';
 
-const PAGE_W = 595.28, PAGE_H = 841.89, MARGIN = 48;
+const PAGE_W = 595.28, PAGE_H = 841.89, MARGIN = 32;
 const CONTENT_W = PAGE_W - MARGIN * 2;
-const BOTTOM = MARGIN + 24;
-const INK = [0.14, 0.1, 0.16], MUTED = [0.46, 0.41, 0.49], ACCENT = [0.79, 0.5, 0], LINE = [0.9, 0.87, 0.92];
+const CONTENT_H = PAGE_H - MARGIN * 2;
+const PHOTO_H = 158;
+const INK = [0.14, 0.20, 0.16], MUTED = [0.28, 0.38, 0.33], RULE = [0.72, 0.77, 0.74];
+
+const labels = {
+  en: {
+    servings: n => n === 1 ? '1 serving' : `${n} servings`,
+    ingredients: n => n === 1 ? '1 ingredient' : `${n} ingredients`,
+    steps: n => n === 1 ? '1 step' : `${n} steps`,
+    ingredientHeading: 'Ingredients', method: 'Directions'
+  },
+  de: {
+    servings: n => n === 1 ? '1 Portion' : `${n} Portionen`,
+    ingredients: n => n === 1 ? '1 Zutat' : `${n} Zutaten`,
+    steps: n => n === 1 ? '1 Schritt' : `${n} Schritte`,
+    ingredientHeading: 'Zutaten', method: 'Zubereitung'
+  }
+};
 
 // ---------- Zeichen für WinAnsi ----------
 const WIN = {
@@ -68,85 +84,93 @@ function wrap(text, size, bold, maxW) {
 }
 
 // ---------- Seitenaufbau ----------
-class Layout {
-  constructor(photo) {
-    this.photo = photo;
-    this.pages = [];
-    this.newPage();
-  }
-  newPage() {
-    this.ops = [];
-    this.pages.push(this.ops);
-    this.top = PAGE_H - MARGIN;
-    if (this.pages.length === 1 && this.photo) this.drawPhoto();
-  }
-  ensure(h) { if (this.top - h < BOTTOM) this.newPage(); }
-  drawPhoto() {
-    const ph = Math.min(CONTENT_W * 9 / 16, 250);
-    this.ops.push(`q ${CONTENT_W.toFixed(2)} 0 0 ${ph.toFixed(2)} ${MARGIN} ${(this.top - ph).toFixed(2)} cm /Im0 Do Q`);
-    this.top -= ph + 22;
-  }
-  textAt(str, x, baseline, size, bold, color) {
-    this.ops.push(`BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${baseline.toFixed(2)} Tm (${literal(str)}) Tj ET`);
-  }
-  text(str, x, size, bold, color, lineH = size * 1.38) {
-    const baseline = this.top - size * 0.8;
-    this.textAt(str, x, baseline, size, bold, color);
-    this.top -= lineH;
-    return baseline;
-  }
-  paragraph(text, { size = 11, bold = false, color = INK, x = MARGIN, width = CONTENT_W, lineH } = {}) {
+function recipeLayout(data, photo, width) {
+  const ops = [];
+  const locale = labels[LANG];
+  const items = data.withIngredients ? data.items : [];
+  const steps = data.withSteps ? data.steps : [];
+
+  const block = (text, x, y, w, size, { bold = false, color = INK, spacing = 0, right = false } = {}) => {
     const clean = sanitize(text);
-    if (!clean.trim()) return;
-    for (const line of wrap(clean, size, bold, width)) {
-      this.ensure(lineH || size * 1.38);
-      this.text(line, x, size, bold, color, lineH || size * 1.38);
+    if (!clean.trim()) return 0;
+    const lineH = size * 1.2 + 1.7;
+    const lines = wrap(clean, size, bold, w);
+    lines.forEach((line, i) => {
+      const left = right ? x + w - textWidth(line, size, bold) : x;
+      const baseline = -(y + size + i * lineH);
+      ops.push(`BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${spacing} Tc 1 0 0 1 ${left.toFixed(2)} ${baseline.toFixed(2)} Tm (${literal(line)}) Tj ET`);
+    });
+    return lines.length * lineH;
+  };
+  const rule = (x, y, w, color = RULE, weight = 0.6) => {
+    ops.push(`${rgb(color)} RG ${weight} w ${x} ${-y} m ${(x + w).toFixed(2)} ${-y} l S`);
+  };
+  const heading = (title, x, y, w) => {
+    const height = block(title.toUpperCase(), x, y, w, 9.5, { color: MUTED, spacing: 1 });
+    rule(x, y + height + 3, w, MUTED);
+    return y + height + 8;
+  };
+
+  let y = 0;
+  rule(0, y, width, INK, 1.5);
+  y += 11;
+  y += block('REELMEAL', 0, y, width, 8, { color: MUTED, spacing: 1.7 }) + 5;
+  y += block(data.title || t('Rezept'), 0, y, width, 30) + 10;
+
+  const facts = [
+    data.servings > 0 ? locale.servings(data.servings) : data.scale > 0 && data.scale !== 1 ? `×${data.scale}` : '',
+    items.length ? locale.ingredients(items.length) : '',
+    steps.length ? locale.steps(steps.length) : ''
+  ].filter(Boolean);
+  if (facts.length) {
+    rule(0, y, width);
+    y += 5;
+    y += block(facts.join('   ·   '), 0, y, width, 10, { color: MUTED }) + 5;
+  }
+  rule(0, y, width);
+  y += 12;
+
+  if (photo) {
+    const height = width * PHOTO_H / CONTENT_W;
+    ops.push(`q ${width.toFixed(2)} 0 0 ${height.toFixed(2)} 0 ${(-(y + height)).toFixed(2)} cm /Im0 Do Q`);
+    y += height + 14;
+  }
+  if (data.intro) y += block(data.intro, 0, y, width, 10.5, { color: MUTED }) + 12;
+
+  const gap = 20;
+  const ingredientWidth = items.length && steps.length ? (width - gap) * 0.4 : width;
+  let left = y;
+  if (items.length) {
+    left = heading(locale.ingredientHeading, 0, left, ingredientWidth);
+    for (const { name, note } of items) {
+      const noteWidth = note ? ingredientWidth * 0.37 : 0;
+      const nameHeight = block(name, 0, left, ingredientWidth - noteWidth - (note ? 8 : 0), 10);
+      const noteHeight = note ? block(note, ingredientWidth - noteWidth, left, noteWidth, 9.5, { color: MUTED, right: true }) : 0;
+      left += Math.max(nameHeight, noteHeight) + 4;
+      rule(0, left, ingredientWidth);
+      left += 5;
     }
   }
-  heading(text, gap = 20) {
-    this.ensure(gap + 34);
-    this.top -= gap;
-    this.text(sanitize(text.toUpperCase()), MARGIN, 12.5, true, INK, 26);
-    this.ops.push(`${rgb(ACCENT)} rg ${MARGIN} ${(this.top + 14).toFixed(2)} ${CONTENT_W.toFixed(2)} 1.2 re f`);
-    this.top -= 4;
-  }
-  rule() {
-    this.ensure(14);
-    this.top -= 4;
-    this.ops.push(`${rgb(LINE)} RG 0.8 w ${MARGIN} ${this.top.toFixed(2)} m ${(PAGE_W - MARGIN).toFixed(2)} ${this.top.toFixed(2)} l S`);
-    this.top -= 8;
-  }
-  item(name, note) {
-    const size = 11, lineH = 16, x = MARGIN + 18, width = CONTENT_W - 18;
-    const text = sanitize(name) + (note ? `  ·  ${sanitize(note)}` : '');
-    const lines = wrap(text, size, false, width);
-    lines.forEach((line, n) => {
-      this.ensure(lineH);
-      if (n === 0) {
-        const baseline = this.top - size * 0.8;
-        this.ops.push(`${rgb(MUTED)} RG 0.9 w ${(MARGIN + 1).toFixed(2)} ${(baseline - 1.5).toFixed(2)} 7.5 7.5 re S`);
-      }
-      this.text(line, x, size, false, INK, lineH);
+
+  let right = y;
+  if (steps.length) {
+    const x = items.length ? ingredientWidth + gap : 0;
+    const columnWidth = width - x;
+    const indent = Math.max(24, textWidth(`${steps.length}.`, 10, false) + 6);
+    right = heading(locale.method, x, right, columnWidth);
+    steps.forEach((step, index) => {
+      const numberHeight = block(`${index + 1}.`, x, right, indent, 10, { color: MUTED });
+      const stepHeight = block(step, x + indent, right, columnWidth - indent, 10.5);
+      right += Math.max(numberHeight, stepHeight) + 7;
     });
   }
-  step(n, text) {
-    const size = 11, lineH = 16, x = MARGIN + 22, width = CONTENT_W - 22;
-    const lines = wrap(sanitize(text), size, false, width);
-    lines.forEach((line, i) => {
-      this.ensure(lineH);
-      if (i === 0) this.textAt(`${n}.`, MARGIN, this.top - size * 0.8, size, true, ACCENT);
-      this.text(line, x, size, false, INK, lineH);
-    });
-    this.top -= 3;
+
+  y = Math.max(left, right);
+  if (data.withSource && data.source) {
+    y = heading(t('Quelle'), 0, y + 9, width);
+    y += block(data.source, 0, y, width, 9.5, { color: MUTED });
   }
-  footer() {
-    this.pages.forEach((ops, i) => {
-      const n = `${i + 1} / ${this.pages.length}`;
-      const y = 30;
-      ops.push(`BT ${rgb(MUTED)} rg /F1 8 Tf 1 0 0 1 ${MARGIN} ${y} Tm (ReelMeal) Tj ET`);
-      ops.push(`BT ${rgb(MUTED)} rg /F1 8 Tf 1 0 0 1 ${(PAGE_W - MARGIN - textWidth(n, 8, false)).toFixed(2)} ${y} Tm (${literal(n)}) Tj ET`);
-    });
-  }
+  return { ops, height: y };
 }
 
 // ---------- Foto ----------
@@ -162,10 +186,10 @@ async function loadPhoto(src) {
     });
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     if (!iw || !ih) return null;
-    const target = 16 / 9;
+    const target = CONTENT_W / PHOTO_H;
     let sw = iw, sh = iw / target;
     if (sh > ih) { sh = ih; sw = ih * target; }
-    const cw = Math.min(1000, Math.round(sw)), ch = Math.round(cw / target);
+    const cw = Math.max(1, Math.min(1000, Math.round(sw))), ch = Math.max(1, Math.round(cw / target));
     const c = document.createElement('canvas');
     c.width = cw; c.height = ch;
     const ctx = c.getContext('2d');
@@ -240,26 +264,19 @@ function fileName(title) {
   return (s || 'rezept') + '.pdf';
 }
 
-// data: { title, servings, intro, items:[{name,note}], steps:[], source, withIngredients, withSteps, withSource, withPhoto }
 export async function recipePdf(data) {
   const photo = data.withPhoto === false ? null : await loadPhoto(data.image);
-  const L = new Layout(photo);
-  L.paragraph(data.title || t('Rezept'), { size: 22, bold: true, color: INK, lineH: 29 });
-  if (data.servings) L.paragraph(t('Für {n} Portionen', { n: data.servings }), { size: 11, color: MUTED, lineH: 17 });
-  if (data.intro) { L.top -= 4; L.paragraph(data.intro, { size: 10.5, color: MUTED }); }
-  L.rule();
-  if (data.withIngredients && data.items.length) {
-    L.heading(t('Einkaufsliste'), 10);
-    for (const it of data.items) L.item(it.name, it.note);
+  let width = CONTENT_W;
+  let layout = recipeLayout(data, photo, width);
+  // Widen before scaling so dense recipes use the available A4 width.
+  for (let attempt = 0; layout.height * CONTENT_W / width > CONTENT_H && attempt < 8; attempt++) {
+    width *= Math.min(2, Math.max(1.05, layout.height * CONTENT_W / (width * CONTENT_H)));
+    layout = recipeLayout(data, photo, width);
   }
-  if (data.withSteps && data.steps.length) {
-    L.heading(t('Zubereitung'), 22);
-    data.steps.forEach((s, i) => L.step(i + 1, s));
-  }
-  if (data.withSource && data.source) {
-    L.heading(t('Quelle'), 22);
-    L.paragraph(data.source, { size: 9.5, color: MUTED });
-  }
-  L.footer();
-  return { blob: buildPdf({ pages: L.pages, photo, title: data.title || t('Rezept') }), name: fileName(data.title) };
+  const scale = Math.min(CONTENT_W / width, CONTENT_H / layout.height);
+  const page = [`q ${scale} 0 0 ${scale} ${MARGIN} ${PAGE_H - MARGIN} cm`, ...layout.ops, 'Q'];
+  return {
+    blob: buildPdf({ pages: [page], photo, title: data.title || t('Rezept') }),
+    name: fileName(data.title)
+  };
 }

@@ -384,6 +384,7 @@ function shareData() {
   return {
     title: r.title || t('Rezept'),
     servings: cur.base ? cur.servings : null,
+    scale: cur.mult,
     intro: introText(r.intro),
     items: r.items.map(it => ({ name: it.name, note: it.note ? scaleNote(it.note, f) : '' })),
     steps: (r.steps || []).map(s => stepPlain(s, f)),
