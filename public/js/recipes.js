@@ -6,6 +6,7 @@ import { $, $$, esc, rid, icon, app, state, commit, onEnter, toast, api, getJSON
 import { t, LANG } from './i18n.js';
 import { setupRecipePDF } from './recipepdf.js';
 import { setupImportQueue } from './importqueue.js';
+import { openRecipeShare } from './recipe-share.js';
 
 // ---------- Bekannte Rezepte (zwischengespeichert) ----------
 let known = null, knownAt = 0;
@@ -180,6 +181,7 @@ export function showRecipe(r, from) {
   $('#rSaveLabel').textContent = t(from.kind === 'mealie' ? 'Auch in meinen Rezepten speichern (mit meiner Auswahl)' : 'Beim Hinzufügen zur Liste auch speichern');
   $('#rSaveOnly').hidden = from.kind !== 'import';
   $('#rDelete').hidden = from.kind !== 'saved';
+  $('#rShare').hidden = week || (!r.items?.length && !r.steps?.length);
   $('#rPlan').hidden = week;
   $('#rPdf').hidden = week;
   $('#rItemsHint').hidden = week;
@@ -365,6 +367,31 @@ function stepHtml(text, f) {
   }
   return out + esc(text.slice(last));
 }
+// Dasselbe als reiner Text (für Teilen und PDF)
+function stepPlain(text, f) {
+  return f === 1 ? text : text.replace(AMOUNT_RE, (m, amount, unit) => scaleNote(`${amount} ${unit}`, f));
+}
+
+// ---------- Rezept teilen ----------
+function introText(html) {
+  if (!html) return '';
+  const div = document.createElement('div');
+  div.innerHTML = html;
+  return (div.textContent || '').replace(/\s+/g, ' ').trim();
+}
+function shareData() {
+  const f = factor(), r = cur.r, src = sourceInfo(r.source || cur.from.source);
+  return {
+    title: r.title || t('Rezept'),
+    servings: cur.base ? cur.servings : null,
+    intro: introText(r.intro),
+    items: r.items.map(it => ({ name: it.name, note: it.note ? scaleNote(it.note, f) : '' })),
+    steps: (r.steps || []).map(s => stepPlain(s, f)),
+    source: src?.url || '',
+    image: r.image || ''
+  };
+}
+$('#rShare').addEventListener('click', () => { if (cur) openRecipeShare(shareData()); });
 
 // Welche Zutaten nennt ein Schritt? Über das längste Wort des Zutatennamens, mit einfacher Beugung
 // ("Zwiebel" ↔ "Zwiebeln") und zusammengesetzten Wörtern ("Hähnchenschenkel" ↔ "Hähnchen").
@@ -530,7 +557,7 @@ export async function openRecipeRef(ref, servings, opts = {}) {
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Rezept wird geladen …');
   $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
-  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
+  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
   $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Wird geladen …')}`);
   if (!dlg.open) dlg.showModal();
@@ -547,7 +574,7 @@ export async function showPlanIngredients(dates) {
   $('#rImg').hidden = true;
   $('#rTitle').textContent = t('Zutaten für den Plan');
   $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
-  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = true;
+  $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
   $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Zutaten werden zusammengestellt …')}`);
   if (!dlg.open) dlg.showModal();

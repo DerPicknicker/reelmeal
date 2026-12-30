@@ -1,7 +1,7 @@
 // Einkaufsliste: Anzeige, Hinzufügen (getippt wie gesprochen), Bearbeiten, Erledigt-Bereich, Einkaufsmodus, Teilen.
 import { GROUPS, classify, nameKey, orderedGroups } from '../shared/groups.js';
 import { parseTyped, guessTab } from '../shared/speech.js';
-import { $, $$, esc, rid, store, vibrate, icon, app, state, commit, onRender, onVisible, toast, snapshotItems, go, ask, device } from './core.js';
+import { $, $$, esc, rid, store, vibrate, icon, app, state, commit, onRender, onVisible, toast, snapshotItems, go, ask, device, copyText } from './core.js';
 import { t, tg } from './i18n.js';
 
 const LISTS = ['lebensmittel', 'haushalt', 'sonstiges'];
@@ -396,8 +396,9 @@ $('#shareLists').addEventListener('change', e => {
 });
 $('#shareNotes').addEventListener('change', renderShare);
 async function copyShare() {
-  try { await navigator.clipboard.writeText(shareText()); toast(t('Liste in die Zwischenablage kopiert')); shareDlg.close(); }
-  catch { $('#shareMsg').textContent = t('Teilen nicht möglich'); $('#shareMsg').className = 'msg err'; }
+  const text = shareText();
+  if (await copyText(text)) { toast(t('Liste in die Zwischenablage kopiert')); shareDlg.close(); }
+  else { $('#shareMsg').textContent = t('Teilen nicht möglich'); $('#shareMsg').className = 'msg err'; }
 }
 $('#shareCopy').addEventListener('click', copyShare);
 $('#shareGo').addEventListener('click', async () => {

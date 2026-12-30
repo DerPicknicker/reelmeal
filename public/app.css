@@ -140,7 +140,8 @@ main .group { margin-bottom: 12px; }
 .group h2 small { font-size: .78rem; letter-spacing: 0; font-weight: 600; }
 .row { display: flex; align-items: center; border-top: 1px solid var(--line); transition: opacity .35s; }
 .group > .row:first-child, .group h2 + .row { border-top: 0; }
-label.item { flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 54px; padding: 11px 4px 11px 16px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+/* position: relative hält die unsichtbare Checkbox in ihrer Zeile – sonst scrollt ihr Fokus das ganze Rezept-Blatt weg */
+label.item { position: relative; flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 54px; padding: 11px 4px 11px 16px; cursor: pointer; user-select: none; -webkit-user-select: none; }
 label.item input { position: absolute; opacity: 0; pointer-events: none; }
 .box { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--box); display: grid; place-items: center; transition: background .15s, border-color .15s; }
 .box svg.ic { width: 14px; height: 14px; stroke-width: 3.2; color: var(--on-ink); opacity: 0; }
@@ -390,7 +391,9 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 /* Teilen */
 .share-pick { margin: 10px 0 4px; }
 .share-pick .row.off .txt { color: var(--muted); }
-#sharePrev { margin: 0 0 12px; white-space: pre-wrap; font: .86rem/1.45 var(--font); color: var(--muted); max-height: 260px; overflow: auto; }
+#sharePrev, #rsPrev { margin: 0 0 12px; white-space: pre-wrap; font: .86rem/1.45 var(--font); color: var(--muted); max-height: 260px; overflow: auto; }
+#recipeShareDlg .dlg-actions { flex-wrap: wrap; gap: 6px; }
+#recipeShareDlg .dlg-actions .btn { flex: 1 1 40%; padding-inline: 12px; }
 
 /* Tag wählen */
 #dayList .day.free .meal { color: var(--muted); font-weight: 400; }
