@@ -348,8 +348,40 @@ async function guardedFetch(url, headers = {}) {
   }
   throw new Error('Zu viele Weiterleitungen.');
 }
+
+// REWE kann den normalen HTTP-Client mit einer Browser-Prüfung abweisen.
+async function retryRewePage(res) {
+  const url = new URL(res.url);
+  if (url.origin !== 'https://www.rewe.de' || !/^\/rezepte\/[a-z\d-]+\/?$/.test(url.pathname)) return null;
+
+  await res.body?.cancel();
+  const script = `
+import sys
+from curl_cffi import requests
+
+with requests.Session(impersonate="chrome") as session, session.stream("GET", sys.argv[1], allow_redirects=False, timeout=10) as response:
+    if response.status_code != 200:
+        sys.exit(1)
+    remaining = 3_000_000
+    for chunk in response.iter_content():
+        sys.stdout.buffer.write(chunk[:remaining])
+        remaining -= len(chunk)
+        if remaining <= 0:
+            break
+`;
+  const python = process.env.REWE_FETCH_PYTHON || 'python3';
+  return new Promise(resolve => {
+    execFile(python, ['-c', script, url.origin + url.pathname], { timeout: 12_000, maxBuffer: 3_000_000 },
+      (error, html) => resolve(error ? null : html));
+  });
+}
+
 async function fetchPage(url) {
   const res = await guardedFetch(url);
+  if (res.status === 403 && res.headers.get('cf-mitigated') === 'challenge') {
+    const html = await retryRewePage(res);
+    if (html) return html;
+  }
   if (!res.ok) throw new Error(`Seite antwortet mit Fehler ${res.status}.`);
   const buf = await res.arrayBuffer();
   return new TextDecoder().decode(buf.slice(0, 3_000_000));
@@ -365,6 +397,7 @@ function findRecipeJsonLd(html) {
     const t = node['@type'];
     if (t === 'Recipe' || (Array.isArray(t) && t.includes('Recipe'))) out.push(node);
     if (node['@graph']) walk(node['@graph']);
+    if (node.mainEntity) walk(node.mainEntity);
   };
   while ((m = re.exec(html))) { try { walk(JSON.parse(m[1])); } catch {} }
   const r = out.find(x => Array.isArray(x.recipeIngredient) && x.recipeIngredient.length);
