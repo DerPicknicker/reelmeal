@@ -16,7 +16,6 @@ import { mergeNotes, scaleNote, addLabel } from './public/shared/qty.js';
 import { normalize, applyOp, clean, canSee, canSeeSub } from './public/shared/ops.js';
 import { createPicnic } from './picnic/service.js';
 import { CALORIE_PROPERTY, CALORIE_PROMPT, recipeCalories, structuredCalories, validateCalories } from './recipe-calories.js';
-import { renderRecipePDF } from './recipe-pdf.js';
 import { parseSpoken, guessTab } from './public/shared/speech.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -465,7 +464,7 @@ async function importFromUrl(url) {
   if (!aiConfig()) throw new Error('Kein Rezept auf der Seite gefunden (für andere Seiten wird eine KI-Anbindung benötigt).');
   const img = photo(pageImage(html, ld, url));
   const source = ld
-    ? `Rezept "${ld.title}" – Zutaten:\n${ld.ingredients.join('\n')}${evidence}\n\nSeitentext:\n${pageText}`
+    ? `Rezept "${ld.title}" – Zutaten:\n${ld.ingredients.join('\n')}${evidence}\n\nSeitentext (nur für eine Kalorienangabe, keine Zutaten daraus übernehmen):\n${pageText.slice(0, 15000)}`
     : `Text einer Rezeptseite (${url}):\n\n${pageText}`;
   const out = await askAI([{ type: 'text', text: source }], RECIPE_ITEM_SCHEMA, SYSTEM + CALORIE_PROMPT);
   const calories = recipeCalories(out.calories, sources, structured);
@@ -723,7 +722,9 @@ function probeDuration(mediaPath, timeout = 5000) {
 }
 
 async function videoFrames({ url, file, info, dir, steps, cfg, progress }) {
-  if (!cfg || cfg.provider === 'deepseek' || process.env.VIDEO_STEP_IMAGES === 'off' || !steps.length) return [];
+  // DeepSeek liest keine Bilder: dafür springt Ollama ein, wenn es eingerichtet ist
+  if (cfg?.provider === 'deepseek') cfg = usable('ollama') ? { provider: 'ollama', key: '', model: modelOf('ollama') } : null;
+  if (!cfg || process.env.VIDEO_STEP_IMAGES === 'off' || !steps.length) return [];
   let duration = Number(info.duration);
   if (!Number.isFinite(duration) || duration <= 0) duration = await probeDuration(file);
   if (Number.isFinite(duration) && (duration < 2 || duration > VIDEO_MAX_S)) return [];
@@ -1536,15 +1537,6 @@ const server = http.createServer(async (req, res) => {
     if (m && m[1] === 'saved' && req.method === 'DELETE') {
       recipes = recipes.filter(x => x.id !== m[2]); await saveRecipes(); picnic.schedule();
       return json(res, 200, { ok: true });
-    }
-    if (req.method === 'POST' && url.pathname === '/api/recipe-pdf') {
-      const body = await readBody(req, 8_000_000);
-      const document = await renderRecipePDF(body, wantsEn(req) ? 'en' : 'de');
-      res.writeHead(200, {
-        'content-type': 'application/pdf', 'content-length': document.length,
-        'content-disposition': 'attachment; filename="recipe.pdf"', 'cache-control': 'no-store'
-      });
-      return res.end(document);
     }
     if (req.method === 'POST' && url.pathname === '/api/recipes') {
       const id = await storeRecipe(await readBody(req, 200_000));

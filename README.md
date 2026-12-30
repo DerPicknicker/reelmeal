@@ -72,7 +72,7 @@ Open `http://<server>:8090`, then go to **More**:
 
 Good to know:
 - **No login.** Everyone who can reach ReelMeal can read and edit the list – that is how a household shares it.
-  Keep it in your LAN or VPN, or put it behind a reverse proxy with authentication (e.g. an access list or Authelia).
+  The same goes for a connected Picnic cart. Keep it in your LAN or VPN, or put it behind a reverse proxy with authentication (e.g. an access list or Authelia).
   Private sub-lists are only sent to the device that created them (bound to a secret key stored on that device); they are
   not encrypted and are part of the server data and backups.
 - **HTTPS** is needed for installing it as an app, for the microphone and for push notifications
@@ -154,15 +154,9 @@ node server.js   # http://localhost:8080
 
 Open any recipe with directions and select **Cook fullscreen**. Use **Back**, **Next**, or the arrow keys to navigate, and tap **Done** to tick off a step and move on to the next one. Each step shows the amounts of the ingredients it mentions. Scaled ingredients are available alongside the steps. Saved recipes and Mealie recipes resume at the first unfinished step on this device.
 
-Video imports can illustrate up to four cooking steps with stills from the source clip. This uses ffmpeg and the configured vision-capable Claude, OpenAI, or Ollama model. The selected model receives up to eight candidate stills per video. The Docker image includes ffmpeg. For a local Node install, install ffmpeg separately or set `FFMPEG_PATH`. Set `VIDEO_STEP_IMAGES=off` to skip frame matching. Reimport a recipe to add frames to a video saved before this feature.
+Video imports can illustrate up to four cooking steps with stills from the source clip. This uses ffmpeg and the configured vision-capable Claude, OpenAI, or Ollama model. The selected model receives up to eight candidate stills per video. DeepSeek cannot read images, so Ollama is used for this step if it is configured. The Docker image includes ffmpeg. For a local Node install, install ffmpeg separately or set `FFMPEG_PATH`. Set `VIDEO_STEP_IMAGES=off` to skip frame matching. Reimport a recipe to add frames to a video saved before this feature.
 
 [Desktop screenshot](docs/screenshots/cook/desktop.png) · [Mobile screenshot](docs/screenshots/cook/mobile.png) · [Step with a video still](docs/screenshots/cook/video-still.png)
-
-## Exporting a recipe as PDF
-
-Open a recipe, adjust the servings, and choose **Export PDF**. The download fits the complete recipe on one portrait A4 page. Include the recipe photo and up to four screenshots if you like. Longer recipes use smaller type to stay on one page. Labels follow the app language.
-
-[Sample recipe PDF with screenshots](output/pdf/recipe-export-example.pdf)
 
 ## Picnic cart sync
 

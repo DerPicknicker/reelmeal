@@ -111,7 +111,7 @@ dialog.ask { max-width: 420px; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 8px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-input[type=text], input[type=url], input[type=password], input[type=search], select, textarea {
+input[type=text], input[type=url], input[type=password], input[type=email], input[type=search], select, textarea {
   font: inherit; font-size: 16px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px; min-height: 46px; min-width: 0; width: 100%; max-width: 100%;
 }
@@ -488,6 +488,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 #rCalConfidence { margin-inline-start: 8px; }
 #rCalConfidence, .r-cal-source { color: var(--muted); font-size: .82rem; }
 #rCalories p { margin: 6px 0 0; }
+#rCalories[open] { padding-bottom: 12px; }
+#rCalories:not([hidden]) { margin-bottom: 10px; }
 #impForm label { font-weight: 700; }
 #impForm .hint { margin: 0; }
 #impForm textarea { width: 100%; }
@@ -499,25 +501,3 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .imp-info small { display: block; color: var(--muted); }
 .imp-info .imp-error { color: var(--danger); }
 .imp-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-#pdfDlg[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  height: min(390px, 85dvh);
-  max-width: 460px;
-}
-#pdfDlg .dlg-head { padding: 14px 12px 8px 18px; }
-#pdfDlg .dlg-body { padding: 4px 18px 16px; }
-.pdf-paper {
-  display: flex; gap: 10px; align-items: baseline; margin: 0 0 12px; padding: 10px 12px;
-  border-radius: 10px; background: var(--surface-2); color: var(--text);
-}
-.pdf-paper span { color: var(--muted); font-size: .88rem; }
-.pdf-files { display: grid; gap: 6px; margin-top: 12px; }
-.pdf-files label { font-weight: 700; }
-.pdf-files input { width: 100%; color: var(--text); }
-.pdf-files input::file-selector-button {
-  margin-inline-end: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
-}
-.pdf-files .hint { margin: 0; overflow-wrap: anywhere; }
-#pdfSelection:empty { display: none; }

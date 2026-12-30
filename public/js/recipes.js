@@ -4,7 +4,6 @@ import { GROUPS, classify, nameKey } from '../shared/groups.js';
 import { scaleNote, addLabel, parseNote } from '../shared/qty.js';
 import { $, $$, esc, rid, icon, app, state, commit, onEnter, toast, api, getJSON, go, isoDate, fmtDay, store, ask } from './core.js';
 import { t, LANG } from './i18n.js';
-import { setupRecipePDF } from './recipepdf.js';
 import { setupImportQueue } from './importqueue.js';
 import { openRecipeShare } from './recipe-share.js';
 
@@ -187,7 +186,6 @@ export function showRecipe(r, from) {
   $('#rDelete').hidden = from.kind !== 'saved';
   $('#rShare').hidden = week || (!r.items?.length && !r.steps?.length);
   $('#rPlan').hidden = week;
-  $('#rPdf').hidden = week;
   $('#rItemsHint').hidden = week;
   rMsg('');
   renderIngredients();
@@ -209,7 +207,8 @@ function setCookMode(active) {
   const first = cur.r.steps.findIndex((_, i) => !cur.done.has(i));
   cookIndex = first < 0 ? 0 : first;
   const photo = $('#cookImage');
-  photo.hidden = !cur.r.image;
+  // Handy: gibt es Videobilder zu den Schritten, bekommen die den Platz statt des Rezeptfotos
+  photo.hidden = !cur.r.image || (cur.r.frames?.length > 0 && !matchMedia('(min-width: 760px)').matches);
   if (cur.r.image) photo.src = cur.r.image; else photo.removeAttribute('src');
   $('#cookIngredients').open = matchMedia('(min-width: 760px)').matches;
   $('#cookServings').textContent = cur.base ? t('{n} Portionen', { n: cur.servings }) : fmtMult(cur.mult);
@@ -276,14 +275,6 @@ dlg.addEventListener('keydown', e => {
 $('#rImg').addEventListener('error', e => { e.target.hidden = true; });
 
 function factor() { return cur.base && cur.servings ? cur.servings / cur.base : cur.mult || 1; }
-setupRecipePDF(() => ({
-  title: cur.r.title || t('Rezept'),
-  image: cur.r.image,
-  servings: cur.servings,
-  scale: cur.mult,
-  items: cur.r.items.map(it => ({ name: it.name, note: scaleNote(it.note, factor()) || '' })),
-  steps: (cur.r.steps || []).map((_, index) => $(`#rSteps [data-step="${index}"] .st`).textContent)
-}));
 const fmtMult = m => '×' + (Math.floor(m) || '') + (m % 1 ? '½' : ''); // ×½, ×1, ×1½ …
 const calorieScope = {
   serving: '{n} kcal pro Portion', recipe: '{n} kcal für das ganze Rezept',
@@ -570,7 +561,7 @@ export async function openRecipeRef(ref, servings, opts = {}) {
   $('#rTitle').textContent = t('Rezept wird geladen …');
   $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
-  $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
+  $('#rAdd').disabled = true; $('#rPlan').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Wird geladen …')}`);
   if (!dlg.open) dlg.showModal();
   try {
@@ -587,7 +578,7 @@ export async function showPlanIngredients(dates) {
   $('#rTitle').textContent = t('Zutaten für den Plan');
   $('#rMeta').hidden = true; $('#rCalories').hidden = true; $('#rIntro').innerHTML = ''; $('#rItems').innerHTML = ''; $('#rServRow').hidden = true;
   $('#rStepsBox').hidden = $('#rTransBox').hidden = $('#rSaveRow').hidden = $('#rDelete').hidden = $('#rShare').hidden = true;
-  $('#rAdd').disabled = true; $('#rPlan').hidden = $('#rPdf').hidden = true;
+  $('#rAdd').disabled = true; $('#rPlan').hidden = true;
   rMsg(`<span class="spinner"></span>${t('Zutaten werden zusammengestellt …')}`);
   if (!dlg.open) dlg.showModal();
   try {

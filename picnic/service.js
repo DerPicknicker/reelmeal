@@ -10,6 +10,7 @@ const bridge = fileURLToPath(new URL('./bridge.py', import.meta.url));
 const python = process.env.PICNIC_PYTHON || 'python3';
 const fail = (code, diagnostic) => Object.assign(new Error(code), { code, diagnostic });
 const MAX_FAILURES = 3;
+const IDLE_CHECK_MS = 30 * 60000;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const syncCodes = new Set(['remote', 'rateLimited', 'auth', 'unavailable', 'recipe', 'limit', 'cartChanged', 'storage']);
 const syncCode = error => syncCodes.has(error.code) ? error.code : 'storage';
@@ -56,7 +57,7 @@ export function createPicnic({ dataDir, plan, list = () => [], loadRecipe, call 
   const file = path.join(dataDir, 'picnic.json');
   let config = empty(), pending, products = new Map(), queue = Promise.resolve(), timer;
   let problem = '', localDiagnostic = null, lastSync = null, needs = [], busy = false, automaticMatches = [], nextRequestAt = 0;
-  let scheduled = false;
+  let scheduled = false, lastCheck = 0;
   const catalogue = new Map();
   const challengeTTL = 5 * 60000;
 
@@ -327,6 +328,7 @@ export function createPicnic({ dataDir, plan, list = () => [], loadRecipe, call 
     clearTimeout(timer);
     timer = setTimeout(() => {
       scheduled = true;
+      lastCheck = Date.now();
       run(async () => {
         scheduled = false;
         if (!config.token) return;
@@ -460,7 +462,9 @@ export function createPicnic({ dataDir, plan, list = () => [], loadRecipe, call 
       try { config = { ...empty(), ...JSON.parse(await fs.readFile(file, 'utf8')) }; }
       catch (error) { if (error.code !== 'ENOENT') { reportLocal(error, 'loadSettings', 'storage'); return; } }
       schedule();
-      setInterval(schedule, 60000).unref();
+      // Änderungen an Liste und Plan stoßen den Abgleich sofort an; ohne Änderung reicht alle 30 Minuten (Tageswechsel).
+      // Minütlich nur, solange nach einem Fehler noch Versuche offen sind.
+      setInterval(() => { if (config.syncFailure || Date.now() - lastCheck >= IDLE_CHECK_MS) schedule(); }, 60000).unref();
     }
   };
 }
