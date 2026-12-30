@@ -257,7 +257,7 @@
 <dialog id="recipeDlg" class="tall" aria-labelledby="rTitle">
   <div class="dlg-head">
     <h3 tabindex="-1" autofocus id="rTitle">Rezept</h3>
-    <button class="btn" id="rCook" hidden><i data-icon="book"></i>Vollbild kochen</button>
+    <button class="btn" id="rCook" hidden><i data-icon="book"></i><span id="rCookLabel">Vollbild kochen</span></button>
     <button class="icon-btn" id="rShare" aria-label="Rezept teilen" hidden><i data-icon="share"></i></button>
     <button class="icon-btn" id="rDelete" aria-label="Rezept löschen" hidden><i data-icon="trash"></i></button>
     <button class="icon-btn" data-close aria-label="Schließen"><i data-icon="x"></i></button>
@@ -290,6 +290,7 @@
       <div class="cook-progress"><span id="cookProgress"></span><span id="cookCompleted" aria-live="polite"></span></div>
       <progress id="cookBar" aria-labelledby="cookProgress"></progress>
       <h4 id="cookStepTitle" tabindex="-1"></h4>
+      <div class="r-ings" id="cookStepIngs" hidden></div>
     </section>
   </div>
   <div class="cook-controls" id="cookControls" hidden>

@@ -385,6 +385,9 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .r-ing { padding: 2px 10px; border-radius: 999px; background: var(--surface-2); font-size: .85rem; line-height: 1.6; }
 .r-ing b { font-weight: 650; }
 #rSteps li.done .r-ings { opacity: .6; }
+#recipeDlg.cook-list #rSteps li { font-size: 1.12rem; line-height: 1.55; }
+#recipeDlg.cook-list .r-ing { font-size: .92rem; }
+#recipeDlg.cook-list .r-hero { height: 96px; max-height: 96px; object-fit: cover; } /* Foto als schmaler Streifen: die Zubereitung soll gleich zu sehen sein */
 .check-row { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 10px; cursor: pointer; }
 .check-row input { width: 22px; height: 22px; accent-color: var(--ink); flex: none; }
 
@@ -438,6 +441,11 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
   border-bottom: 1px solid var(--line); background: var(--surface);
 }
 #rCook { flex: 0 0 auto; padding-inline: 12px; }
+/* Handy: nur das Symbol, damit der Rezepttitel Platz hat (Text bleibt für Screenreader) */
+@media (max-width: 639px) { #rCook { position: relative; } #rCookLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+#cookStepIngs { gap: 8px; margin-top: 16px; }
+#cookStepIngs[hidden] { display: none; }
+#cookStepIngs .r-ing { padding: 4px 14px; font-size: clamp(1rem, 1.6vw, 1.25rem); }
 .cook-workspace {
   display: grid; grid-auto-rows: max-content; align-content: start; gap: clamp(16px, 3vw, 36px);
   width: 100%; max-width: 1180px; margin: 0 auto; flex: 1 1 auto; min-height: 0;

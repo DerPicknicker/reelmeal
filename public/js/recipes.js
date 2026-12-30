@@ -177,7 +177,11 @@ export function showRecipe(r, from) {
   const steps = r.steps || [];
   $('#rStepsBox').hidden = !steps.length;
   $('#rStepsN').textContent = steps.length ? t('({n} Schritte)', { n: steps.length }) : '';
-  $('#rStepsBox').open = false;
+  // Kochansicht per Link (z. B. Küchen-Display): Zubereitung gleich unter den Portionen und aufgeklappt
+  const cook = !!from.cook && steps.length > 0;
+  dlg.classList.toggle('cook-list', cook);
+  if (cook) $('#rServRow').after($('#rStepsBox')); else $('#rItemsHint').after($('#rStepsBox'));
+  $('#rStepsBox').open = cook;
   setCookMode(false);
   $('#rTransBox').hidden = !r.video?.transcript;
   $('#rTrans').textContent = r.video?.transcript || '';
@@ -195,7 +199,6 @@ export function showRecipe(r, from) {
   if (!dlg.open) dlg.showModal();
   $('#rTitle').focus();
   $('#recipeDlg .dlg-body').scrollTop = 0;
-  if (from.cook && steps.length) setCookMode(true);
 }
 
 // A viewport-sized recipe view also works in installed apps and browsers without the Fullscreen API.
@@ -204,7 +207,7 @@ function setCookMode(active) {
   dlg.classList.toggle('cook', active);
   $('#cookWorkspace').hidden = $('#cookControls').hidden = !active;
   $('#rCook').hidden = !cur?.r.steps?.length;
-  $('#rCook').lastChild.textContent = t(active ? 'Vollbild verlassen' : 'Vollbild kochen');
+  $('#rCookLabel').textContent = t(active ? 'Vollbild verlassen' : 'Vollbild kochen');
   if (!active && cur) $('#rDelete').hidden = cur.from.kind !== 'saved';
   if (!active) return;
   $('#rDelete').hidden = true;
@@ -226,6 +229,9 @@ function renderCookStep(focus = false) {
   $('#cookBar').max = count;
   $('#cookBar').value = cur.done.size;
   title.innerHTML = stepHtml(cur.r.steps[cookIndex], factor());
+  const chips = stepChips(cur.r.steps[cookIndex], stepKeys());
+  $('#cookStepIngs').innerHTML = chips;
+  $('#cookStepIngs').hidden = !chips;
   $('#cookBack').disabled = cookIndex === 0;
   $('#cookNext').disabled = cookIndex === count - 1;
   $('#cookDone').setAttribute('aria-pressed', cur.done.has(cookIndex));
@@ -242,10 +248,12 @@ $('#cookImage').addEventListener('error', e => { e.target.hidden = true; });
 $('#cookBack').addEventListener('click', () => moveCookStep(-1));
 $('#cookNext').addEventListener('click', () => moveCookStep(1));
 $('#cookDone').addEventListener('click', () => {
-  if (cur.done.has(cookIndex)) cur.done.delete(cookIndex); else cur.done.add(cookIndex);
+  const done = !cur.done.has(cookIndex);
+  if (done) cur.done.add(cookIndex); else cur.done.delete(cookIndex);
   saveDone();
   renderSteps();
-  renderCookStep();
+  // Abgehakt: gleich weiter zum nächsten Schritt (beim letzten stehen bleiben)
+  if (done && cookIndex < cur.r.steps.length - 1) moveCookStep(1); else renderCookStep();
 });
 dlg.addEventListener('cancel', e => {
   if (!dlg.classList.contains('cook')) return;
@@ -289,6 +297,7 @@ $('#rItems').addEventListener('change', e => {
   updateAdd();
 });
 $('#rToggleAll').addEventListener('click', () => {
+  if (!cur) return; // Rezept lädt noch
   const all = cur.sel.every(Boolean);
   cur.sel = cur.sel.map(() => !all);
   renderIngredients();
@@ -379,13 +388,16 @@ function stepIngredients(text, keys) {
   return [...hits].sort((a, b) => a - b);
 }
 
+// nur Zutaten mit echter Menge ("etwas", "optional" … lassen sich nicht umrechnen)
+const stepKeys = () => cur.r.items.map(it => (it.note && parseNote(it.note).terms.length ? ingKey(it.name) : null));
+const stepChips = (text, keys) => stepIngredients(text, keys).map(i =>
+  `<span class="r-ing">${esc(cur.r.items[i].name)} <b>${esc(scaleNote(cur.r.items[i].note, factor()))}</b></span>`).join('');
 function renderSteps() {
   const steps = cur.r.steps || [];
   if (!steps.length) return;
-  // nur Zutaten mit echter Menge ("etwas", "optional" … lassen sich nicht umrechnen)
-  const f = factor(), items = cur.r.items, keys = items.map(it => (it.note && parseNote(it.note).terms.length ? ingKey(it.name) : null));
+  const f = factor(), keys = stepKeys();
   $('#rSteps').innerHTML = steps.map((x, n) => {
-    const ings = stepIngredients(x, keys).map(i => `<span class="r-ing">${esc(items[i].name)} <b>${esc(scaleNote(items[i].note, f))}</b></span>`).join('');
+    const ings = stepChips(x, keys);
     const done = cur.done.has(n);
     return `<li class="step${done ? ' done' : ''}" data-step="${n}" role="checkbox" aria-checked="${done}" tabindex="0">` +
       `<span class="st">${stepHtml(x, f)}</span>${ings ? `<span class="r-ings">${ings}</span>` : ''}</li>`;
